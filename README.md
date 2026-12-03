@@ -2,20 +2,21 @@
 
 A compact, touch-friendly donation and stock prototype built with **React + TypeScript**, **Python + FastAPI**, and **PostgreSQL**. Staff receive bags, print unique QR labels, sort individually labelled items, and record sales, donations, service returns and disposal.
 
-The web workspace and Android app use the official Thrift for Good logo and website palette. See [branding sources and colours](docs/BRANDING.md). Install the updated Android APK from the phone installation page to replace the native header and launcher branding; the package ID, signing certificate and saved connection remain compatible with the original test app.
+The web workspace and Android app use the official Thrift for Good logo and website palette. See [branding sources and colours](docs/BRANDING.md). Install the updated Android APK from the phone installation page to replace the native header and launcher branding; the app retains its package ID and keeps the saved server address when installed over a build with the same signing certificate.
 
-**Android test app:** open **http://192.168.70.5:8000/android** on your phone while connected to the same Wi-Fi network as this PC. See [Android installation and end-to-end testing](docs/ANDROID.md). The APK includes native camera capture, QR scanning and label printing, and uses this PC's existing database.
+**Android test app:** open **http://10.124.11.197:8000/android** on your phone while connected to the same Wi-Fi network as this PC. See [Android installation and end-to-end testing](docs/ANDROID.md). The APK includes native camera capture, QR scanning and label printing, and uses this PC's existing database.
 
 ## Start the application
+
+For a clean deployment with your own staff credentials, NetBird, and automatic startup, use the [deployment guide](docs/DEPLOYMENT.md). The commands below start the existing demo configuration.
 
 Docker Desktop must be running. From this project folder in PowerShell:
 
 ```powershell
-Copy-Item .env.example .env
-Set-Location frontend
-npm.cmd ci
-npm.cmd run build
-Set-Location ..
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+if (-not (Select-String -Path .env -Pattern '^PII_POSTGRES_PASSWORD=\S+$' -Quiet)) {
+    Add-Content .env "PII_POSTGRES_PASSWORD=$([Guid]::NewGuid().ToString('N'))"
+}
 docker compose up -d --build
 ```
 
@@ -27,9 +28,9 @@ If `.env` already exists, keep it instead of overwriting your settings.
 - Demo email: **staff@givingflow.local**
 - Demo password: **GivingFlow123!**
 
-The first startup creates tables and fictional sample records. Repeated startup preserves existing records. PostgreSQL stores records and photos in its named Docker volume; a separate uploads volume retains legacy files during migration. `docker compose stop` stops the app without removing them. Do not use `docker compose down -v` unless you intend to erase the data.
+The first startup creates tables and fictional sample records. Repeated startup preserves existing records. Operational records and photos use the `postgres_data` volume. Donor and customer records, signatures, and intake notes use the separate `pii_data` volume. A separate uploads volume retains legacy files. `docker compose stop` stops the app without removing them. Do not use `docker compose down -v` unless you intend to erase the data.
 
-The app includes **60 items**: 10 resale clothing items, 10 resale books, and 10 each for Donate, Mend, Clean and Dispose. It also includes 15 bags, 10 donors, 6 customers, 5 causes and 2 example sales. Clothing sample images are explicitly labelled illustrations, not real item photographs.
+The app includes **60 items**: 10 resale clothing items, 10 resale books, and 10 each for Donate, Mend, Clean and Dispose. It also includes 15 bags, 10 donors, 6 customers, 5 causes and 6 customer-linked example sales across the four donation sites. Clothing sample images are explicitly labelled illustrations, not real item photographs.
 
 ## Try the full workflow
 
@@ -37,9 +38,13 @@ The app includes **60 items**: 10 resale clothing items, 10 resale books, and 10
 2. Save the bag. In its details, choose **Print QR label**. Print it or save the browser print output as PDF. Attach the label to the bag, then choose **Send to warehouse**.
 3. At the warehouse, scan the bag or enter its reference. Choose **Receive & start sorting**.
 4. In the Sorting Room, tap a top card to choose a bag, then **Scan this bag**. Scanning an incoming bag receives it at the warehouse. The selected bag stays visible while you sort; a mismatched bag scan is rejected. **Open manually** is available when a label cannot be scanned.
-5. Choose **Sort next item** for every physical item. Clothes are selected by default. **Re-sale permits only clothes, books, ornaments and jewellery.** Shoes, hats, homeware, bags and Other remain available for Donate, Mend, Clean and Dispose. Select the category and complete its form. Use **Take photos** to capture up to three views; each shot saves automatically to PostgreSQL. The Android app opens the native camera directly; the web version uses live preview or its Device camera fallback. Print and attach the item's own QR label. All items and photos retain a link to their original donation and donor.
+5. Choose **Sort next item** for every physical item. Clothes are selected by default. **Re-sale permits only clothes, books, ornaments and jewellery.** The Donate route offers eligible clothing, footwear and accessories, luxury pieces, books in good condition, and textiles for recycling. Note any luxury or high-value item. Bag worn textiles separately and mark the bag for recycling. Select the category and complete its form. Use **Take photos** to capture up to three views; each shot saves automatically to PostgreSQL. The Android app opens the native camera directly; the web version uses live preview or its Device camera fallback. Print and attach the item's own QR label. All items and photos retain a link to their original donation and donor.
 6. Finish the bag after all its physical contents have been recorded. A completed bag does not close its items; they continue independently.
 7. Scan an item later to move it, sell it, confirm donation, send/receive repairs or cleaning, re-sort it, or confirm disposal. Every successful processing step records the staff member and timestamp. In **People → Donors**, tap a donor to see all their bags, items and photos.
+
+On **Inventory**, filter by the date an item was added (Dubai time), donor, item, and status. Tick items individually or choose **Select filtered items**, then open **View QR labels**. Each preview accepts up to 100 labels.
+
+Manage donor and customer records from **People** and charitable causes from **Causes**. Removing a record hides it from active lists and keeps its historical links.
 
 See [the staff process](docs/WORKFLOW.md) for the route map and QR rules. The same process guide is built into the app.
 

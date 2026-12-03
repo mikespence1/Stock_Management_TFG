@@ -47,7 +47,8 @@ public final class ServerPolicy {
         try {
             int a = Integer.parseInt(parts[0]), b = Integer.parseInt(parts[1]);
             for (String part : parts) { int v = Integer.parseInt(part); if(v < 0 || v > 255) return false; }
-            return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31);
+            return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31)
+                    || (a == 100 && b >= 64 && b <= 127); // NetBird peer addresses
         } catch (NumberFormatException e) { return false; }
     }
 }

@@ -40,6 +40,142 @@ def client(monkeypatch):
 def bootstrap(client):
     return client.get('/api/bootstrap').json()
 
+def test_typed_donation_signature_is_saved_with_the_accepted_version(client, monkeypatch):
+    monkeypatch.setenv('DONATION_TERMS_TEXT', 'Approved donation terms.')
+    monkeypatch.setenv('DONATION_TERMS_VERSION', '2026-11')
+    payload = {
+        'donor': {'name': 'Test Donor'}, 'accepted_declaration': True,
+        'terms_version': '2026-11', 'signature_name': ' Test Donor ',
+    }
+    assert client.post('/api/donations', json={**payload, 'anonymous': True}).status_code == 422
+    assert client.post('/api/donations', json={**payload, 'terms_version': 'old'}).status_code == 422
+    result = client.post('/api/donations', json=payload)
+    assert result.status_code == 201, result.text
+    saved = next(row for row in bootstrap(client)['donations'] if row['id'] == result.json()['id'])
+    assert saved['signature_name'] == 'Test Donor'
+    assert saved['terms_version'] == '2026-11' and saved['declaration_at']
+
+def test_donation_terms_and_weight_only_completion(client, monkeypatch):
+    monkeypatch.setenv('DONATION_TERMS_TEXT', 'Approved donation terms.')
+    monkeypatch.setenv('DONATION_TERMS_VERSION', '2026-11')
+    payload = {'anonymous': True, 'location': 'DIP', 'package_count': 4}
+    assert client.post('/api/donations', json=payload).status_code == 422
+    response = client.post('/api/donations', json={
+        **payload, 'accepted_declaration': True, 'terms_version': '2026-11',
+    })
+    assert response.status_code == 201, response.text
+    donation = response.json()
+    assert donation['package_count'] == 4 and donation['declaration_at']
+    for action in ['dispatch', 'receive']:
+        response = client.post(f"/api/donations/{donation['id']}/action", json={
+            'action': action, 'version': donation['version'],
+        })
+        assert response.status_code == 200, response.text
+        donation = response.json()
+    response = client.post(f"/api/donations/{donation['id']}/action", json={
+        'action': 'measure', 'version': donation['version'],
+        'inbound_kg': 7.5, 'item_count': 8, 'route_weights_kg': {'Recycle': 7.4},
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()['status'] == 'sorting'
+    response = client.post(f"/api/donations/{donation['id']}/action", json={
+        'action': 'finish', 'version': response.json()['version'],
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()['item_count'] == 8
+    assert response.json()['inbound_kg'] == 7.5
+    assert response.json()['route_weights_kg'] == {'Recycle': 7.4}
+
+
+def test_reserved_product_label_can_only_be_claimed_once(client, monkeypatch):
+    donation = sorting_bag(client)
+    cause_id = bootstrap(client)['causes'][0]['id']
+    monkeypatch.setenv('ACTIVE_CAUSE_ID', cause_id)
+    label_id = client.post('/api/product-labels', json={'count': 1}).json()['ids'][0]
+    assert client.get('/api/labels', params={'ids': label_id}).status_code == 200
+    payload = {
+        'donation_id': donation['id'], 'category': 'Re-sale', 'item_type': 'shoes',
+        'title': 'Test shoes', 'condition': 'excellent', 'location': 'DIP',
+        'asking_price_minor': 4000, 'reserved_label': f'https://app.example/track/{label_id}',
+    }
+    response = client.post('/api/items', json=payload)
+    assert response.status_code == 201, response.text
+    assert response.json()['id'] == label_id
+    assert response.json()['cause_id'] == cause_id
+    assert client.get(f'/api/items/{label_id}/shopify-export').json()['asking_price_minor'] == 4000
+    assert client.get('/api/resolve', params={'code': label_id}).json() == {'kind': 'item', 'id': label_id}
+    assert client.post('/api/items', json=payload).status_code == 409
+
+
+def test_recycling_batch_records_count_and_weight_during_sorting(client):
+    bag = sorting_bag(client)
+    route = {'item_type': 'textiles', 'title': '9 items for recycling', 'piece_count': 9}
+    assert create_item(client, bag, 'Dispose', **route).status_code == 422
+    assert create_item(client, bag, 'Dispose', **route, weight_kg=0).status_code == 422
+    saved = create_item(client, bag, 'Dispose', **route, weight_kg=2.375)
+    assert saved.status_code == 201, saved.text
+    item = saved.json()
+    assert item['details']['piece_count'] == 9
+    assert item['details']['weight_kg'] == 2.375
+    assert item['status'] == 'awaiting_disposal'
+    assert next(row for row in bootstrap(client)['donations'] if row['id'] == bag['id'])['status'] == 'sorting'
+
+
+def test_deployment_creates_operator_account_and_reset_revokes_sessions(monkeypatch):
+    from backend import manage_staff
+
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(module, 'engine', engine)
+    monkeypatch.setattr(module, 'SessionLocal', sessions)
+    monkeypatch.setattr(manage_staff, 'SessionLocal', sessions)
+    monkeypatch.setenv('SEED_DEMO_DATA', 'false')
+    monkeypatch.setenv('STAFF_PERSISTENT_SESSIONS', 'true')
+    monkeypatch.setattr(manage_staff.sys.stdin, 'isatty', lambda: True)
+    module.login_attempts.clear()
+    try:
+        with TestClient(module.app) as browser:
+            assert browser.get('/api/sign-in-config').json() == {'demo': False}
+            assert browser.post('/api/login', json={'email':'staff@givingflow.local','password':'GivingFlow123!'}).status_code == 401
+            fields = iter(['operations', 'Operations Staff'])
+            monkeypatch.setattr('builtins.input', lambda _: next(fields))
+            monkeypatch.setattr(manage_staff, 'getpass', lambda _: 'first-password-only')
+            assert manage_staff.manage_account('ensure') == 0
+            assert manage_staff.manage_account('ensure') == 0
+            login = browser.post('/api/login', json={'email':'operations','password':'first-password-only'})
+            assert login.status_code == 200
+            assert 'Max-Age=31536000' in login.headers['set-cookie']
+            with sessions() as db:
+                expiry = db.scalar(select(module.LoginSession.expires_at))
+                assert expiry.replace(tzinfo=module.timezone.utc) == module.PERSISTENT_SESSION_EXPIRY
+            assert browser.get('/api/bootstrap').json()['items'] == []
+
+            monkeypatch.setattr('builtins.input', lambda _: 'operations')
+            monkeypatch.setattr(manage_staff, 'getpass', lambda _: 'replacement-password')
+            assert manage_staff.manage_account('reset') == 0
+            assert browser.get('/api/bootstrap').status_code == 401
+            assert browser.post('/api/login', json={'email':'operations','password':'first-password-only'}).status_code == 401
+            assert browser.post('/api/login', json={'email':'operations','password':'replacement-password'}).status_code == 200
+    finally:
+        engine.dispose()
+
+
+def test_staff_title_and_session_renewal(client):
+    assert bootstrap(client)['staff']['name'] == 'Jen Sault'
+    assert bootstrap(client)['staff']['title'] == 'Founder and MD'
+    with module.SessionLocal() as db:
+        session = db.scalar(select(module.LoginSession))
+        session.expires_at = module.now() + module.timedelta(minutes=10)
+        db.commit()
+    response = client.post('/api/session/refresh')
+    assert response.status_code == 200
+    assert 'Max-Age=604800' in response.headers['set-cookie']
+    with module.SessionLocal() as db:
+        session = db.scalar(select(module.LoginSession))
+        assert session.expires_at.replace(tzinfo=module.timezone.utc) > module.now() + module.timedelta(days=6)
+    assert client.post('/api/logout').status_code == 200
+    assert client.post('/api/session/refresh').status_code == 401
+
 def new_bag(client, anonymous=True):
     r = client.post('/api/donations', json={'anonymous':anonymous, 'donor': None if anonymous else {'name':'Test Person','email':'person@example.com','contact_preference':'email'}})
     assert r.status_code == 201, r.text
@@ -86,6 +222,66 @@ def test_anonymity_and_contact_validation(client):
     assert client.post('/api/donations',json={'donor':{'name':'Test','contact_preference':'phone'}}).status_code == 422
     new_bag(client, False)
     assert len(bootstrap(client)['donors']) == before+1
+
+def test_intake_details_and_saved_item_label(client, monkeypatch):
+    intake = {'anonymous': True, 'location': 'Times Square', 'donation_type': 'Accessories & Footwear'}
+    assert client.post('/api/donations', json={**intake, 'location': 'Other'}).status_code == 422
+    assert client.post('/api/donations', json={**intake, 'donation_type': 'Other'}).status_code == 422
+    response = client.post('/api/donations', json=intake)
+    assert response.status_code == 201
+    bag = bag_action(client, bag_action(client, response.json(), 'dispatch'), 'receive')
+    assert bag['dropoff_location'] == intake['location']
+    assert bag['donation_type'] == intake['donation_type']
+    bag_label = client.get('/api/labels', params={'ids': bag['id']}).text
+    assert '<body class="single-label credit-card">' in bag_label
+    assert 'class="bag-label"' in bag_label
+    assert 'Print labels / Save PDF' in bag_label and bag['reference'] in bag_label
+    assert '@page{size:85.6mm 53.98mm;margin:0}' in bag_label
+
+    response = create_item(client, bag, 'Clean')
+    assert response.status_code == 201
+    item_id = response.json()['id']
+    with module.SessionLocal() as db:
+        saved_svg = db.get(module.Item, item_id).label_svg
+    assert saved_svg.startswith('<svg')
+    android_batch = client.get('/api/labels', params={'ids': f"{bag['id']},{item_id}", 'paper': 'index-card'})
+    assert android_batch.status_code == 200
+    assert '<body class="index-card">' in android_batch.text
+    assert '@page{size:5in 3in;margin:0}' in android_batch.text
+    assert saved_svg in android_batch.text
+
+    def unexpected_generation(_):
+        pytest.fail('A saved item QR should be reused on reprint')
+
+    monkeypatch.setattr(module, 'qr_svg', unexpected_generation)
+    label = client.get('/api/labels', params={'ids': item_id})
+    assert label.status_code == 200
+    assert '<body class="single-label credit-card">' in label.text
+    assert 'class="item-label"' in label.text
+    assert '@page{size:85.6mm 53.98mm;margin:0}' in label.text
+    assert saved_svg in label.text
+
+
+def test_inventory_edit_and_confirmed_delete(client):
+    bag = sorting_bag(client)
+    item = create_item(client, bag).json()
+    path = f"/api/items/{item['id']}"
+    changes = {'title': 'Cotton shirt', 'location': 'Shelf 3', 'notes': 'Blue', 'version': item['version']}
+    response = client.patch(path, json=changes)
+    assert response.status_code == 200
+    edited = response.json()
+    assert edited['title'] == 'Cotton shirt' and edited['location'] == 'Shelf 3'
+    assert edited['status'] == item['status'] and edited['reference'] == item['reference']
+    assert edited['details']['destination'] == item['details']['destination']
+    assert client.request('DELETE', path, json={'confirmation': 'delete', 'version': edited['version']}).status_code == 422
+    assert client.request('DELETE', path, json={'confirmation': 'DELETE', 'version': item['version']}).status_code == 409
+    deleted = client.request('DELETE', path, json={'confirmation': 'DELETE', 'version': edited['version']})
+    assert deleted.status_code == 200 and deleted.json()['archived']
+    assert client.get('/api/labels', params={'ids': item['id']}).status_code == 404
+    assert client.patch(path, json=changes).status_code == 404
+    assert any(event['entity_id'] == item['id'] and event['message'] == 'Item deleted from inventory'
+               for event in bootstrap(client)['events'])
+
 
 def test_bag_lifecycle_and_qr(client):
     bag = new_bag(client)
@@ -143,13 +339,15 @@ def test_broader_resale_types(client,item_type):
     assert response.json()['item_type']==item_type
 
 @pytest.mark.parametrize('item_type',['shoes','hat','homeware','bag','other'])
-def test_restricted_types_cannot_be_resold_but_can_follow_other_routes(client,item_type):
+def test_restricted_types_follow_appropriate_routes(client,item_type):
     bag=sorting_bag(client)
     cause=bootstrap(client)['causes'][0]['id']
     response=create_item(client,bag,'Re-sale',item_type=item_type,title='Test item',condition='good',location='Shelf 2',cause_id=cause)
-    assert response.status_code==422
-    for category in ['Donate','Mend','Clean','Dispose']:
-        assert create_item(client,bag,category,item_type=item_type).status_code==201
+    assert response.status_code==(201 if item_type in {'shoes', 'bag'} else 422)
+    for category in ['Mend', 'Clean', 'Dispose']:
+        assert create_item(client, bag, category, item_type=item_type).status_code == 201
+    expected = 201 if item_type in {'shoes', 'bag'} else 422
+    assert create_item(client, bag, 'Donate', item_type=item_type).status_code == expected
 
 @pytest.mark.parametrize('category',['Re-sale','Donate','Mend','Clean'])
 def test_toys_are_not_accepted(client,category):
@@ -160,7 +358,11 @@ def test_toys_are_not_accepted(client,category):
 
 def test_demo_seed_replaces_old_toys_without_changing_real_items(client):
     from backend.seed import seed
-    assert not any(i['item_type']=='toy' for i in bootstrap(client)['items'])
+    data = bootstrap(client)
+    assert {i['item_type'] for i in data['items']} <= {'clothing', 'belt', 'shoes', 'scarf', 'luxury', 'book', 'textiles'}
+    recycling_bags = {b['id'] for b in data['donations'] if b['donation_type'] == 'Recyclable Textiles'}
+    assert recycling_bags
+    assert all((i['donation_id'] in recycling_bags) == (i['item_type'] == 'textiles') for i in data['items'])
     bag=sorting_bag(client)
     with module.SessionLocal() as db:
         demo=module.Item(donation_id=bag['id'],category='Donate',item_type='toy',title='Wooden toy',status='awaiting_donation',details={'notes':'Fictional demo item'})
@@ -168,11 +370,11 @@ def test_demo_seed_replaces_old_toys_without_changing_real_items(client):
         db.add_all([demo,real]);db.commit()
         demo_id,reference,real_id=demo.id,demo.reference,real.id
         seed(db)
-        assert demo.title=='Ceramic vase' and demo.item_type=='homeware'
+        assert demo.title=='Cotton scarf' and demo.item_type=='scarf'
         assert demo.id==demo_id and demo.reference==reference and demo.donation_id==bag['id']
         assert real.title=='Wooden toy' and real.item_type=='toy' and real.id==real_id
         seed(db)
-        assert demo.title=='Ceramic vase'
+        assert demo.title=='Cotton scarf'
 
 def test_old_prohibited_resale_stock_is_rerouted_without_losing_bag_identity(client):
     bag=sorting_bag(client)
@@ -241,13 +443,15 @@ def test_book_sale_customer_and_duplicate_prevention(client):
     export=client.get(f'/api/items/{item["id"]}/shopify-export').json()
     assert export['mode']=='draft_only' and 'donor' not in export
     assert export['currency']=='AED'
-    payload={'version':item['version'],'amount_minor':1250,'currency':'AED','customer_id':customer['id']}
+    payload={'version':item['version'],'amount_minor':1250,'currency':'AED','customer_id':customer['id'],'location':'The Palm'}
     for currency in ['GBP','USD','EUR']:
         assert client.post(f'/api/items/{item["id"]}/sale',json={**payload,'currency':currency}).status_code==422
     sale=client.post(f'/api/items/{item["id"]}/sale',json=payload)
     assert sale.status_code==201,sale.text
     assert sale.json()['cause_id']==cause
     assert sale.json()['currency']=='AED'
+    assert sale.json()['location']=='The Palm'
+    assert next(row for row in bootstrap(client)['sales'] if row['id']==sale.json()['id'])['location']=='The Palm'
     assert client.post(f'/api/items/{item["id"]}/sale',json=payload).status_code==409
     current=next(x for x in bootstrap(client)['items'] if x['id']==item['id'])
     assert current['status']=='sold' and not current['listed_online']
@@ -264,6 +468,31 @@ def test_aed_is_default_and_old_fictional_sales_are_updated_without_changing_amo
         assert sale.currency=='AED' and sale.amount_minor==original
     assert all(s['currency']=='AED' for s in bootstrap(client)['sales'])
 
+
+def test_demo_locations_and_sales_are_backfilled_without_duplicates(client):
+    from backend.seed import DEMO_DROPOFFS, assign_demo_locations_and_sales
+
+    data = bootstrap(client)
+    assert {bag['dropoff_location'] for bag in data['donations']} == set(DEMO_DROPOFFS)
+    assert {item['location'] for item in data['items']} == set(DEMO_DROPOFFS)
+    assert {sale['location'] for sale in data['sales']} == set(DEMO_DROPOFFS)
+    assert len(data['sales']) == 6 and all(sale['customer_id'] for sale in data['sales'])
+
+    with module.SessionLocal() as db:
+        sale = db.scalar(select(module.Sale))
+        item = db.get(module.Item, sale.item_id)
+        bag = db.get(module.Donation, item.donation_id)
+        expected_site = bag.dropoff_location
+        sale.location = bag.dropoff_location = None
+        item.location = 'A-01 / Shelf 01'
+        db.commit()
+        assign_demo_locations_and_sales(db)
+        db.commit()
+        assert sale.location == item.location == bag.dropoff_location == expected_site
+        assign_demo_locations_and_sales(db)
+        db.commit()
+    assert len(bootstrap(client)['sales']) == 6
+
 def test_disposal_and_stale_updates(client):
     bag=sorting_bag(client)
     item=create_item(client,bag,'Dispose').json()
@@ -276,3 +505,21 @@ def test_cause_fk_and_origin_protection(client):
     assert client.post('/api/donations',json={'donor':{'name':'Test','cause_ids':['not-a-cause']}}).status_code==404
     assert client.post('/api/customers',json={'name':'Blocked'},headers={'origin':'https://evil.test'}).status_code==403
     assert client.post('/api/causes',json={'name':'Local learning fund','description':'Books for children'}).status_code==201
+
+
+def test_directory_edits_and_removal_preserve_history(client):
+    cause = client.post('/api/causes', json={'name': 'Original cause'}).json()
+    updated = client.put(f"/api/causes/{cause['id']}", json={'name': 'Updated cause'})
+    assert updated.status_code == 200 and updated.json()['name'] == 'Updated cause'
+    donor = client.post('/api/donors', json={'name': 'Test donor', 'cause_ids': [cause['id']]}).json()
+    bag = client.post('/api/donations', json={'donor_id': donor['id']}).json()
+    assert bag['donor_id'] == donor['id']
+    details = {'name': 'Updated donor', 'phone': '+971 50 123 4567', 'contact_preference': 'phone'}
+    assert client.put(f"/api/donors/{donor['id']}", json=details).json()['phone'] == details['phone']
+    customer = client.post('/api/customers', json={'name': 'Test customer'}).json()
+    assert client.put(f"/api/customers/{customer['id']}", json={**details, 'phone': ''}).status_code == 422
+    assert client.put(f"/api/customers/{customer['id']}", json=details).json()['contact_preference'] == 'phone'
+    for collection, row in [('causes', cause), ('donors', donor), ('customers', customer)]:
+        assert client.delete(f"/api/{collection}/{row['id']}").json()['archived']
+    assert client.post('/api/donations', json={'donor_id': donor['id']}).status_code == 422
+    assert any(b['id'] == bag['id'] and b['donor_id'] == donor['id'] for b in bootstrap(client)['donations'])

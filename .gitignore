@@ -20,3 +20,5 @@ android/*.jks
 *.keystore
 artifacts/*.apk
 artifacts/*.sha256
+artifacts/*-Deployment.zip
+private-config/

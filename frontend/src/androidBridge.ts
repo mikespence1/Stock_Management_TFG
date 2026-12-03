@@ -5,6 +5,7 @@ declare global {
       takePhoto: (requestId: string) => void;
       scanQr: (requestId: string) => void;
       printLabels: (ids: string) => void;
+      saveJsonFile?: (name: string, json: string) => void;
     };
   }
 }

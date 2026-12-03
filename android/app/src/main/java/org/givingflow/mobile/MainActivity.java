@@ -14,6 +14,7 @@ import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -47,6 +48,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
@@ -55,7 +57,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final int PHOTO_REQUEST = 2101, FILE_REQUEST = 2102, CAMERA_PERMISSION = 2103;
+    private static final int PHOTO_REQUEST = 2101, FILE_REQUEST = 2102, CAMERA_PERMISSION = 2103, SAVE_JSON_REQUEST = 2104;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout root, content;
     private WebView web, printWeb;
@@ -64,12 +66,13 @@ public class MainActivity extends Activity {
     private String server = "", photoRequestId = "", qrRequestId = "", pendingOperation = "";
     private File photoFile;
     private ValueCallback<Uri[]> fileCallback;
+    private String pendingJson;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         preferences = getSharedPreferences("givingflow", MODE_PRIVATE);
         server = preferences.getString("server", "");
-        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(Color.rgb(250,250,250));
+        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(getColor(R.color.brand_surface));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -77,14 +80,15 @@ public class MainActivity extends Activity {
             } else v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets;
         });
-        LinearLayout header = new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(dp(13),dp(3),dp(9),dp(3)); header.setBackgroundColor(Color.rgb(255,255,255));
+        LinearLayout header = new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(dp(13),dp(3),dp(9),dp(3)); header.setBackgroundColor(getColor(R.color.brand_paper));
         ImageView brand = new ImageView(this); brand.setImageResource(R.drawable.tfg_logo); brand.setContentDescription("THRIFT FOR GOOD"); brand.setScaleType(ImageView.ScaleType.FIT_CENTER); brand.setPadding(0,dp(10),dp(10),dp(10));
         header.addView(brand, new LinearLayout.LayoutParams(0,dp(48),1));
-        connection = text("", 10, Color.rgb(12,115,118)); header.addView(connection);
-        Button settings = new Button(this); settings.setText("Server"); settings.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(233,247,247))); settings.setTextColor(Color.rgb(12,115,118)); settings.setTextSize(11); settings.setMinWidth(0); settings.setOnClickListener(v -> showSettings("")); header.addView(settings,new LinearLayout.LayoutParams(dp(77),dp(42)));
+        connection = text("", 10, getColor(R.color.brand_teal_dark)); header.addView(connection);
+        Button settings = new Button(this); settings.setText("Server"); settings.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.brand_tint))); settings.setTextColor(getColor(R.color.brand_teal_dark)); settings.setTextSize(11); settings.setMinWidth(0); settings.setOnClickListener(v -> showSettings("")); header.addView(settings,new LinearLayout.LayoutParams(dp(77),dp(42)));
         root.addView(header);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); root.addView(content,new LinearLayout.LayoutParams(-1,0,1)); setContentView(root);
         if(state != null){photoRequestId=state.getString("photoRequestId",""); qrRequestId=state.getString("qrRequestId",""); String path=state.getString("photoPath",""); if(!path.isEmpty())photoFile=new File(path);}
+        if(state != null)pendingJson=state.getString("pendingJson");
         if(server.isEmpty())showSettings(""); else openWorkspace();
     }
 
@@ -94,14 +98,14 @@ public class MainActivity extends Activity {
         if(!photoRequestId.isEmpty() || !qrRequestId.isEmpty()){Toast.makeText(this,"Finish camera capture first",Toast.LENGTH_SHORT).show();return;}
         if(web!=null){web.destroy();web=null;}
         content.removeAllViews(); connection.setText("PC connection ");
-        ScrollView scroll = new ScrollView(this); LinearLayout form = new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(24),dp(28),dp(24),dp(24));scroll.addView(form);content.addView(scroll);
-        TextView title=text("Connect to your shop PC",24,Color.rgb(50,50,50));form.addView(title);
-        TextView intro=text("Keep this phone and the PC on the same Wi-Fi network. The app uses the PC’s existing donation database.",14,Color.rgb(98,98,98));intro.setPadding(0,dp(12),0,dp(22));form.addView(intro);
-        form.addView(text("PC server address",12,Color.rgb(12,115,118)));
+        ScrollView scroll = new ScrollView(this); LinearLayout form = new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(24),dp(28),dp(24),dp(24));scroll.addView(form);content.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
+        TextView title=text("Connect to your shop PC",24,getColor(R.color.brand_ink));title.setTypeface(getResources().getFont(R.font.montserrat), android.graphics.Typeface.BOLD);form.addView(title);
+        TextView intro=text("Keep this phone and the PC on the same Wi-Fi network. The app uses the PC’s existing donation database.",14,getColor(R.color.brand_muted));intro.setPadding(0,dp(12),0,dp(22));form.addView(intro);
+        form.addView(text("PC server address",12,getColor(R.color.brand_teal_dark)));
         EditText address=new EditText(this);address.setSingleLine(true);address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);address.setText(server.isEmpty()?BuildConfig.DEFAULT_SERVER:server);address.setTextSize(16);form.addView(address,new LinearLayout.LayoutParams(-1,dp(56)));
         TextView status=text(error,13,Color.rgb(157,75,54));status.setPadding(0,dp(14),0,dp(14));form.addView(status);
-        Button connect=new Button(this);connect.setText("Test connection & open workspace");connect.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(241,86,42)));connect.setTextColor(Color.rgb(23,23,23));form.addView(connect,new LinearLayout.LayoutParams(-1,dp(56)));
-        TextView help=text("Local test: HTTP is supported on a trusted LAN. Sign in with the same staff account as on the PC. Camera and QR scanning use native Android controls.\n\nIf the connection fails: keep the PC awake, start Docker and the app, check the address, and run the PC’s phone setup script as Administrator to allow port 8000 on the private network.",12,Color.rgb(98,98,98));help.setPadding(0,dp(24),0,0);form.addView(help);
+        Button connect=new Button(this);connect.setText("Test connection & open workspace");connect.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.brand_orange)));connect.setTextColor(getColor(R.color.brand_ink));form.addView(connect,new LinearLayout.LayoutParams(-1,dp(56)));
+        TextView help=text("Local test: HTTP is supported on a trusted LAN. Sign in with the same staff account as on the PC. Camera and QR scanning use native Android controls.\n\nIf the connection fails: keep the PC awake, start Docker and the app, check the address, and run the PC’s phone setup script as Administrator to allow port 8000 on the private network.",12,getColor(R.color.brand_muted));help.setPadding(0,dp(24),0,0);form.addView(help);
         connect.setOnClickListener(v -> {
             final String target;
             try {target=ServerPolicy.normalize(address.getText().toString());}
@@ -131,7 +135,11 @@ public class MainActivity extends Activity {
     private void openWorkspace() {
         content.removeAllViews(); connection.setText("PC connected ");
         web=new WebView(this);content.addView(web,new LinearLayout.LayoutParams(-1,-1));
+        web.setHorizontalScrollBarEnabled(false);
+        web.setVerticalScrollBarEnabled(true);
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(true);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.addJavascriptInterface(new NativeBridge(),"GivingFlowAndroid");
         web.setWebViewClient(new WebViewClient(){
@@ -159,6 +167,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void takePhoto(String requestId){if(!validId(requestId))return;runOnUiThread(()->{if(!trustedPage())return;if(!photoRequestId.isEmpty()||!qrRequestId.isEmpty()){send("givingflow:photo",requestId,"error","Camera already in use");return;}photoRequestId=requestId;pendingOperation="photo";requestCamera();});}
         @JavascriptInterface public void scanQr(String requestId){if(!validId(requestId))return;runOnUiThread(()->{if(!trustedPage())return;if(!photoRequestId.isEmpty()||!qrRequestId.isEmpty()){send("givingflow:qr",requestId,"error","Camera already in use");return;}qrRequestId=requestId;pendingOperation="scan";requestCamera();});}
         @JavascriptInterface public void printLabels(String ids){runOnUiThread(()->{if(trustedPage()&&ids!=null&&ids.matches("[a-fA-F0-9,-]{1,3800}"))printLabelsNative(ids);});}
+        @JavascriptInterface public void saveJsonFile(String name, String json) {
+            if (name == null || !name.matches("ITM-[A-Fa-f0-9]+-shopify-draft\\.json")
+                    || json == null || json.length() > 32768) return;
+            runOnUiThread(() -> {
+                if (!trustedPage() || pendingJson != null) return;
+                Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                picker.addCategory(Intent.CATEGORY_OPENABLE);
+                picker.setType("application/json");
+                picker.putExtra(Intent.EXTRA_TITLE, name);
+                pendingJson = json;
+                try {
+                    startActivityForResult(picker, SAVE_JSON_REQUEST);
+                } catch (Exception error) {
+                    pendingJson = null;
+                    Toast.makeText(MainActivity.this, "Could not open the file picker", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
     }
 
     private void requestCamera(){if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);}else startCameraOperation();}
@@ -180,6 +206,26 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent result){
         super.onActivityResult(requestCode,resultCode,result);
+        if (requestCode == SAVE_JSON_REQUEST) {
+            String json = pendingJson;
+            pendingJson = null;
+            Uri destination = result == null ? null : result.getData();
+            if (resultCode == RESULT_OK && destination != null && json != null) {
+                worker.execute(() -> {
+                    String message;
+                    try (OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
+                        if (output == null) throw new java.io.IOException("No output stream");
+                        output.write(json.getBytes(StandardCharsets.UTF_8));
+                        message = "Shopify draft saved";
+                    } catch (Exception error) {
+                        message = "Could not save Shopify draft";
+                    }
+                    String status = message;
+                    runOnUiThread(() -> Toast.makeText(this, status, Toast.LENGTH_SHORT).show());
+                });
+            }
+            return;
+        }
         if(requestCode==FILE_REQUEST){if(fileCallback!=null){fileCallback.onReceiveValue(resultCode==RESULT_OK&&result!=null?new Uri[]{result.getData()}:null);fileCallback=null;}return;}
         if(requestCode==PHOTO_REQUEST){
             if(resultCode!=RESULT_OK||photoFile==null){failOperation("cancelled");return;}
@@ -229,11 +275,19 @@ public class MainActivity extends Activity {
         printWeb.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !ServerPolicy.sameOrigin(server,request.getUrl().toString());}
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();}
-            @Override public void onPageFinished(WebView view,String url){if(ServerPolicy.sameOrigin(server,url)){PrintManager manager=(PrintManager)getSystemService(PRINT_SERVICE);manager.print("Thrift for Good QR labels",view.createPrintDocumentAdapter("Thrift for Good labels"),null);}}
+            @Override public void onPageFinished(WebView view,String url) {
+                if (!ServerPolicy.sameOrigin(server,url)) return;
+                PrintManager manager=(PrintManager)getSystemService(PRINT_SERVICE);
+                PrintAttributes defaults = new PrintAttributes.Builder()
+                        .setMediaSize(PrintAttributes.MediaSize.NA_INDEX_3X5.asLandscape())
+                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                        .build();
+                manager.print("Thrift for Good QR labels",view.createPrintDocumentAdapter("Thrift for Good labels"),defaults);
+            }
         });
-        printWeb.loadUrl(server+"/api/labels?ids="+Uri.encode(ids));
+        printWeb.loadUrl(server+"/api/labels?paper=index-card&ids="+Uri.encode(ids));
     }
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else new AlertDialog.Builder(this).setMessage("Close Thrift for Good?").setNegativeButton("Stay",null).setPositiveButton("Close",(d,w)->finish()).show();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("photoRequestId",photoRequestId);out.putString("qrRequestId",qrRequestId);if(photoFile!=null)out.putString("photoPath",photoFile.getPath());}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("photoRequestId",photoRequestId);out.putString("qrRequestId",qrRequestId);out.putString("pendingJson",pendingJson);if(photoFile!=null)out.putString("photoPath",photoFile.getPath());}
     @Override protected void onDestroy(){if(web!=null)web.destroy();if(printWeb!=null)printWeb.destroy();worker.shutdown();super.onDestroy();}
 }

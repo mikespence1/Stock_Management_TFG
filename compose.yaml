@@ -1,31 +1,84 @@
 services:
+  photo-model:
+    image: ollama/ollama:0.13.0
+    restart: unless-stopped
+    profiles: ["photo-ai"]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes: ["photo_models:/root/.ollama"]
+    networks: ["photo_inference"]
+  pii-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: givingflow_pii
+      POSTGRES_PASSWORD: ${PII_POSTGRES_PASSWORD:?Set a separate PII_POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: givingflow_pii
+    volumes: ["pii_data:/var/lib/postgresql/data"]
+    networks: ["private_records"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U givingflow_pii"]
+      interval: 3s
+      retries: 20
   db:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: givingflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env first}
       POSTGRES_DB: givingflow
-    ports: ["127.0.0.1:55432:5432"]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-55432}:5432"]
     volumes: ["postgres_data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U givingflow"]
       interval: 3s
       retries: 20
   app:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
-    ports: ["8000:8000"]
+    ports: ["${APP_BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-8000}:8000"]
     environment:
       DATABASE_URL: postgresql+psycopg://givingflow:${POSTGRES_PASSWORD}@db:5432/givingflow
+      PII_DATABASE_URL: postgresql+psycopg://givingflow_pii:${PII_POSTGRES_PASSWORD}@pii-db:5432/givingflow_pii
       STAFF_EMAIL: ${STAFF_EMAIL:-staff@givingflow.local}
-      STAFF_PASSWORD: ${STAFF_PASSWORD:?Set STAFF_PASSWORD in .env}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:-}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      STAFF_PERSISTENT_SESSIONS: ${STAFF_PERSISTENT_SESSIONS:-false}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-    volumes: ["uploads:/app/backend/uploads"]
+      DONATION_TERMS_TEXT: ${DONATION_TERMS_TEXT:-}
+      DONATION_TERMS_VERSION: ${DONATION_TERMS_VERSION:-}
+      ACTIVE_CAUSE_ID: ${ACTIVE_CAUSE_ID:-}
+      SHOPIFY_POS_ONLY: ${SHOPIFY_POS_ONLY:-false}
+      PHOTO_AI_ENDPOINT: ${PHOTO_AI_ENDPOINT:-}
+      PHOTO_AI_DEPLOYMENT: ${PHOTO_AI_DEPLOYMENT:-}
+      PHOTO_AI_UAE_REGIONAL_CONFIRMED: ${PHOTO_AI_UAE_REGIONAL_CONFIRMED:-false}
+      PHOTO_AI_KEY_FILE: /run/givingflow-private/azure-openai.key
+      PHOTO_AI_RETAIL_CATALOG: /run/givingflow-private/retail-prices.json
+      PHOTO_AI_LOCAL_MODEL: ${PHOTO_AI_LOCAL_MODEL:-}
+    volumes: ["uploads:/app/backend/uploads", "./private-config:/run/givingflow-private:ro"]
+    networks: ["default", "private_records", "photo_inference"]
     depends_on:
       db:
         condition: service_healthy
+      pii-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3); assert json.load(r) == {'status': 'ok', 'database': 'postgresql'}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 volumes:
   postgres_data:
+  pii_data:
+  photo_models:
   uploads:
+networks:
+  private_records:
+    internal: true
+  photo_inference:
+    internal: true

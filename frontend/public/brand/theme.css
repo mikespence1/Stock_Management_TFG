@@ -1,0 +1,49 @@
+@font-face {
+    font-family: "Open Sans";
+    src: url("./open-sans-latin-wght-normal.woff2") format("woff2");
+    font-weight: 300 800;
+    font-display: swap;
+}
+@font-face {
+    font-family: Montserrat;
+    src: url("./montserrat-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Josefin Sans";
+    src: url("./josefin-sans-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 700;
+    font-display: swap;
+}
+
+:root {
+    --font-body: "Open Sans", system-ui, sans-serif;
+    --font-heading: Montserrat, var(--font-body);
+    --font-subheading: "Josefin Sans", var(--font-body);
+
+    /* Primary and secondary swatches from the brand guide. */
+    --brand-turquoise: #47989c;
+    --brand-orange: #f19820;
+    --brand-yellow: #fff38a;
+    --brand-mint: #85c4b6;
+    --brand-grey: #d9d9d9;
+    --brand-peach: #ffc2b4;
+    --brand-pink: #fae3e3;
+
+    /* Tonal variants for readable text, hover states and light surfaces. */
+    --brand-turquoise-dark: #28666a;
+    --brand-orange-dark: #754507;
+    --brand-orange-hover: #e28814;
+    --brand-paper: #fff;
+    --brand-surface: #fafafa;
+    --brand-tint: #eaf6f3;
+    --brand-ink: #323232;
+    --brand-muted: #626262;
+
+    font-family: var(--font-body);
+    color: var(--brand-ink);
+}
+
+h1, h2, h3, h4 { font-family: var(--font-heading); }
+button, input, select, textarea { font-family: inherit; }

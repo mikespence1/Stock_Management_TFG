@@ -1,11 +1,17 @@
 .venv
 .git
 .env
+.env.*
 frontend/node_modules
+frontend/dist
+frontend/*.tsbuildinfo
 backend/uploads
 backend/*.db
 **/__pycache__
 .pytest_cache
 docs/screenshots
 android
+artifacts/*.mp4
+artifacts/*.zip
 pytest-cache-*
+private-config

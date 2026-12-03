@@ -8,9 +8,10 @@ android {
         applicationId 'org.givingflow.mobile'
         minSdk 26
         targetSdk 36
-        versionCode 2
-        versionName '0.3.0-test'
-        buildConfigField 'String', 'DEFAULT_SERVER', '"http://192.168.70.5:8000"'
+        versionCode 8
+        versionName '0.4.5-test'
+        buildConfigField 'String', 'DEFAULT_SERVER', groovy.json.JsonOutput.toJson(
+            providers.environmentVariable('GIVINGFLOW_DEFAULT_SERVER').getOrElse('http://192.168.70.5:8000'))
     }
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

@@ -4,27 +4,184 @@ import { App } from './main';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
-test('favoured causes use the current causes list and save multiple dropdown selections',async()=>{
+test('overview groups active items by donation drop-off and sales by the recorded sale location',async()=>{
+ const {data}=setup();
+ Object.assign(data.donations[0],{dropoff_location:'DIP'});
+ const sample={reference:'ITM-BOOK',donation_id:'bag-1',category:'Re-sale',item_type:'book',title:'Test book',status:'available',
+   details:{},location:'Shelf A',created_at:'2026-11-14T00:00:00Z'};
+ data.items.push(
+   {...sample,id:'listed',listed_online:true},
+   {...sample,id:'unlisted',listed_online:false},
+   {...sample,id:'sold',status:'sold',location:'No longer in stock'},
+   {...sample,id:'deleted',archived:true,location:'Deleted shelf'},
+ );
+ data.sales.push({item_id:'sold',cause_id:'cause-1',amount_minor:2500,currency:'AED',location:'Times Square'});
+ data.sales.push({item_id:'legacy',amount_minor:1500,currency:'AED'});
+ render(<App/>);
+ fireEvent.click((await screen.findAllByRole('button',{name:'Overview'}))[0]);
+ const inventory=within(screen.getByRole('region',{name:'Inventory summary'}));
+ const metric=(label:string)=>inventory.getByText(label).nextElementSibling?.textContent;
+ expect(metric('Total inventory records')).toBe('3');
+ expect(metric('In stock or processing')).toBe('2');
+ expect(metric('Items sold')).toBe('2');
+ expect(metric('Listed')).toBe('1');
+ expect(metric('Not listed')).toBe('1');
+ expect(metric('DIP')).toBe('2');
+ expect(metric('Sustainability Hub')).toBe('0');
+ expect(metric('Times Square')).toBe('0');
+ expect(metric('The Palm')).toBe('0');
+ expect(inventory.queryByText('Shelf A')).toBeNull();
+ const panels=screen.getAllByRole('region');
+ expect(panels.slice(0,2).map(panel=>panel.getAttribute('aria-label'))).toEqual(['Sales summary','Inventory summary']);
+ expect(screen.queryByRole('region',{name:'Overview date filter'})).toBeNull();
+ const sales=within(screen.getByRole('region',{name:'Sales summary'}));
+ expect(sales.getByText('Number of sales').nextElementSibling?.textContent).toBe('2');
+ expect(sales.getByText('Total sales amount').nextElementSibling?.textContent).toBe('AED 40.00');
+ expect(sales.getByText('Times Square').nextElementSibling?.textContent).toBe('1');
+ expect(sales.getByText('Location not recorded').nextElementSibling?.textContent).toBe('1');
+ for(const section of ['Donations','Warehouse','People','Causes']){
+   expect(screen.getByRole('region',{name:section+' summary'})).toBeTruthy();
+ }
+ expect(screen.queryByText('Give these bags their next step')).toBeNull();
+ expect(screen.queryByRole('region',{name:'Process guide summary'})).toBeNull();
+});
+
+test('mobile exposes Process guide as a header link and saves Shopify drafts through Android',async()=>{
  const {data,fetchMock}=setup();
- data.causes.push({id:'cause-2',name:'Newly Created Cause'});
+ const saveJsonFile=vi.fn();
+ vi.stubGlobal('GivingFlowAndroid',{saveJsonFile});
+ data.items.push({id:'item-1',reference:'ITM-ABC123',donation_id:'bag-1',category:'Re-sale',item_type:'book',
+   title:'Test book',status:'available',details:{},location:'Shelf',version:1,created_at:'2026-11-14T00:00:00Z'});
+ const originalFetch=fetchMock.getMockImplementation()!;
+ fetchMock.mockImplementation(async(url,options)=>{
+   if(url==='/api/items/item-1/shopify-export')return {ok:true,json:async()=>({title:'Test book'})};
+   return originalFetch(url,options);
+ });
+ render(<App/>);
+ const guide=await screen.findByRole('link',{name:'Process guide'});
+ expect(guide.nextElementSibling?.getAttribute('aria-label')).toBe('Open people');
+ fireEvent.click(guide);
+ expect(screen.getByRole('heading',{name:/From donation to destination/})).toBeTruthy();
+ fireEvent.click(screen.getAllByRole('button',{name:'Inventory'})[0]);
+ fireEvent.click(await screen.findByRole('button',{name:/Test book/}));
+ const drawer=within(screen.getByRole('dialog',{name:'Test book'}));
+ const draft=drawer.getByRole('button',{name:'Shopify draft'});
+ expect(draft.previousElementSibling).toBe(drawer.getByRole('button',{name:'Move location'}));
+ expect(draft.nextElementSibling).toBe(drawer.getByRole('button',{name:'Delete item'}));
+ fireEvent.click(draft);
+ await waitFor(()=>expect(saveJsonFile).toHaveBeenCalledWith('ITM-ABC123-shopify-draft.json',JSON.stringify({title:'Test book'},null,2)));
+});
+
+test('individual product QR uses the fitted preview and native print action',async()=>{
+ const {data}=setup();
+ const printLabels=vi.fn();
+ vi.stubGlobal('GivingFlowAndroid',{printLabels});
+ data.items.push({id:'item-1',reference:'ITM-SHIRT',donation_id:'bag-1',category:'Clean',item_type:'clothing',
+   title:'Test shirt',status:'awaiting_service',details:{},location:'Shelf',version:1,created_at:'2026-11-14T00:00:00Z'});
+ render(<App/>);
+ fireEvent.click((await screen.findAllByRole('button',{name:'Inventory'}))[0]);
+ fireEvent.click(await screen.findByRole('button',{name:/Test shirt/}));
+ fireEvent.click(within(screen.getByRole('dialog',{name:'Test shirt'})).getByRole('button',{name:'View & print QR label'}));
+ const preview=screen.getByRole('dialog',{name:'Product QR'});
+ expect(preview.classList.contains('single-label-modal')).toBe(true);
+ expect(within(preview).getByTitle('Product QR label').getAttribute('src')).toBe('/api/labels?ids=item-1#native');
+ fireEvent.click(within(preview).getByRole('button',{name:'Print product label'}));
+ expect(printLabels).toHaveBeenCalledWith('item-1');
+});
+
+test('desktop opens Donations and both avatars show the signed-in staff initials',async()=>{
+ const {data}=setup();
+ vi.stubGlobal('matchMedia',vi.fn(()=>({matches:false})));
+ data.staff.name='Jen Sault';
+ render(<App/>);
+ await screen.findByRole('button',{name:'Receive donation'});
+ expect(screen.getByRole('button',{name:'Open people'}).textContent).toBe('JS');
+ expect(within(screen.getByRole('complementary')).getByText('JS')).toBeTruthy();
+});
+
+test('inventory deletion requires the exact confirmation',async()=>{
+ const {data,fetchMock}=setup();
+ data.items.push({id:'item-1',reference:'ITM-SHIRT',donation_id:'bag-1',category:'Donate',item_type:'clothing',
+   title:'Test shirt',status:'awaiting_donation',details:{},location:'Shelf',version:1,created_at:'2026-11-14T00:00:00Z'});
+ const originalFetch=fetchMock.getMockImplementation()!;
+ fetchMock.mockImplementation(async(url,options)=>{
+   if(url==='/api/items/item-1'&&options.method==='DELETE'){
+     expect(JSON.parse(options.body)).toEqual({confirmation:'DELETE',version:1});
+     data.items[0].archived=true;
+     return {ok:true,json:async()=>structuredClone(data.items[0])};
+   }
+   return originalFetch(url,options);
+ });
+ render(<App/>);
+ fireEvent.click((await screen.findAllByRole('button',{name:'Inventory'}))[0]);
+ fireEvent.click(await screen.findByRole('button',{name:/Test shirt/}));
+ fireEvent.click(within(screen.getByRole('dialog',{name:'Test shirt'})).getByRole('button',{name:'Delete item'}));
+ const confirmation=within(screen.getByRole('dialog',{name:'Delete inventory item'}));
+ const input=confirmation.getByLabelText('Type DELETE to confirm');
+ const button=confirmation.getByRole('button',{name:'Delete item'}) as HTMLButtonElement;
+ fireEvent.change(input,{target:{value:'delete'}});
+ expect(button.disabled).toBe(true);
+ fireEvent.change(input,{target:{value:'DELETE'}});
+ fireEvent.click(button);
+ await waitFor(()=>expect(screen.queryByRole('button',{name:/Test shirt/})).toBeNull());
+});
+
+test('an open workspace picks up listing changes from another workspace',async()=>{
+ const {data,fetchMock}=setup();
+ data.items.push({id:'item-1',reference:'ITM-SHIRT',donation_id:'bag-1',category:'Re-sale',item_type:'clothing',
+   title:'Test shirt',status:'available',listed_online:false,details:{},location:'Shelf',version:1,created_at:'2026-11-14T00:00:00Z'});
+ const originalFetch=fetchMock.getMockImplementation()!;
+ fetchMock.mockImplementation(async(url, options)=>{
+   if(url==='/api/items/item-1/action'){
+     const item=data.items[0];
+     expect(JSON.parse(options.body)).toMatchObject({action:'toggle_online',version:item.version});
+     item.listed_online=!item.listed_online;
+     item.version+=1;
+     return {ok:true,json:async()=>structuredClone(item)};
+   }
+   return originalFetch(url,options);
+ });
+ const first=within(render(<App/>).container);
+ const second=within(render(<App/>).container);
+ for(const workspace of [first,second]){
+   fireEvent.click(await workspace.findByRole('button',{name:/Test shirt/}));
+   expect(within(workspace.getByRole('dialog')).getByText('Not listed')).toBeTruthy();
+ }
+ fireEvent.click(within(first.getByRole('dialog')).getByRole('button',{name:'Change'}));
+ const list=within(first.getByRole('dialog',{name:'Mark listed'}));
+ fireEvent.change(list.getByLabelText('Confirm stock location'),{target:{value:'DIP'}});
+ fireEvent.click(list.getByRole('button',{name:'Save'}));
+ await waitFor(()=>expect(first.queryByRole('dialog',{name:'Mark listed'})).toBeNull());
+ await within(first.getByRole('dialog')).findByText('Listed');
+ await within(second.getByRole('dialog')).findByText('Listed',{}, {timeout:4000});
+ fireEvent.click(within(second.getByRole('dialog')).getByRole('button',{name:'Change'}));
+ fireEvent.click(within(second.getByRole('dialog',{name:'Mark not listed'})).getByRole('button',{name:'Save'}));
+ await waitFor(()=>expect(second.queryByRole('dialog',{name:'Mark not listed'})).toBeNull());
+ await within(second.getByRole('dialog')).findByText('Not listed');
+ fireEvent(window,new Event('focus'));
+ await within(first.getByRole('dialog')).findByText('Not listed');
+});
+
+test('donation intake captures the declaration and the package count without a cause or donation type',async()=>{
+ const {fetchMock}=setup();
  render(<App/>);
  await screen.findByRole('button',{name:/Being sorted/});
  fireEvent.click(screen.getAllByRole('button',{name:'Donations'})[0]);
  fireEvent.click(screen.getByRole('button',{name:'Receive donation'}));
  const form=await screen.findByRole('dialog',{name:'Receive a donation'});
- const causes=within(form).getByRole('combobox',{name:'Favoured causes (optional)'});
- expect(within(causes).getByRole('option',{name:'Newly Created Cause'})).toBeTruthy();
- fireEvent.change(causes,{target:{value:'cause-1'}});
- fireEvent.change(causes,{target:{value:'cause-2'}});
- fireEvent.click(within(form).getByRole('button',{name:'Remove Community Fund'}));
- expect(within(causes).getByRole('option',{name:'Community Fund'})).toBeTruthy();
+ expect(within(form).queryByRole('combobox',{name:/Favoured causes/})).toBeNull();
+ expect(within(form).queryByRole('radio',{name:'Books'})).toBeNull();
  fireEvent.change(within(form).getByLabelText('Donor name *'),{target:{value:'Test Donor'}});
+ fireEvent.change(within(form).getByLabelText('Received at *'),{target:{value:'Times Square'}});
+ fireEvent.change(within(form).getByLabelText('Number of bags / boxes'),{target:{value:'3'}});
+ fireEvent.click(within(form).getByRole('checkbox',{name:/no dangerous or illegal objects/}));
  fireEvent.click(within(form).getByRole('button',{name:'Save & create bag label'}));
  await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>url==='/api/donations')).toBe(true));
  const call=fetchMock.mock.calls.find(([url])=>url==='/api/donations')!;
- expect(JSON.parse(call[1].body).donor.cause_ids).toEqual(['cause-2']);
+ expect(JSON.parse(call[1].body)).toMatchObject({location:'Times Square',package_count:3,accepted_declaration:true});
 });
 function setup(){
+ vi.stubGlobal('matchMedia',vi.fn(()=>({matches:true})));
  const data={staff:{name:'Test Staff',email:'staff@example.com'},database:'postgresql',donors:[{id:'donor-1',name:'Original Donor'}],customers:[],items:[] as any[],sales:[] as any[],causes:[{id:'cause-1',name:'Community Fund'}],events:[],donations:[{id:'bag-1',reference:'BAG-ORIGINAL',donor_id:'donor-1',status:'sorting',created_at:'2026-11-14T00:00:00Z',location:'Warehouse'},{id:'bag-2',reference:'BAG-SECOND',donor_id:'donor-1',status:'in_transit',created_at:'2026-11-14T01:00:00Z',location:'Van'}]};
  const fetchMock=vi.fn(async(input:any,options:any)=>{
    const url=String(input);let body:any=data;
@@ -48,15 +205,48 @@ test('the top sorting cards open bags and sorting defaults to clothes with the o
  expect(bag.value).toBe('bag-1');expect(bag.disabled).toBe(true);
  const type=within(form).getByLabelText('Item type *') as HTMLSelectElement;
  expect(type.value).toBe('clothing');
- for(const name of ['Clothes','Books','Jewellery','Ornaments'])expect(within(type).getByRole('option',{name})).toBeTruthy();
- for(const name of ['Toys','Shoes','Hats','Other'])expect(within(type).queryByRole('option',{name})).toBeNull();
+ for(const name of ['Clothes','Books','Jewellery','Ornaments','Shoes'])expect(within(type).getByRole('option',{name})).toBeTruthy();
+ for(const name of ['Toys','Hats','Other'])expect(within(type).queryByRole('option',{name})).toBeNull();
  expect(within(form).getByText(/Original Donor/)).toBeTruthy();
  expect(within(form).getByRole('button',{name:'Take photos'})).toBeTruthy();
+ fireEvent.change(within(form).getByLabelText('Clothing type'),{target:{value:'Shirt'}});
+ fireEvent.change(within(form).getByLabelText('Colour'),{target:{value:'Blue'}});
+ expect(within(form).getByText('Blue Shirt')).toBeTruthy();
+ fireEvent.change(within(form).getByLabelText('Original retail price (AED)'),{target:{value:'350'}});
+ expect((within(form).getByLabelText('Asking price (AED, editable)') as HTMLInputElement).value).toBe('50');
  fireEvent.click(within(form).getByRole('button',{name:'Donate'}));
+ expect(within(form).getByLabelText('Donation recipient *')).toBeTruthy();
+ fireEvent.click(within(form).getByRole('button',{name:'Recycle'}));
+ expect(within(form).getByLabelText('Items in this recycling batch')).toBeTruthy();
+ expect(within(form).getByLabelText('Recycling weight (kg)')).toBeTruthy();
+ expect(within(form).getByLabelText('Recycling route *')).toBeTruthy();
+ fireEvent.click(within(form).getByRole('button',{name:'Wash'}));
  expect(within(type).queryByRole('option',{name:'Toys'})).toBeNull();
- fireEvent.change(type,{target:{value:'homeware'}});
+ fireEvent.change(type,{target:{value:'shoes'}});
  fireEvent.click(within(form).getByRole('button',{name:'Re-sale'}));
- expect(type.value).toBe('clothing');
+ expect(type.value).toBe('shoes');
+});
+
+test('inventory previews only the labels selected from matching items',async()=>{
+ const {data}=setup();
+ const sample={donation_id:'bag-1',category:'Re-sale',item_type:'book',title:'Donated book',status:'available',details:{},location:'Shelf',created_at:'2026-11-13T21:00:00Z'};
+ data.items.push(
+   {...sample,id:'item-1',reference:'ITM-FIRST'},
+   {...sample,id:'item-2',reference:'ITM-SECOND'},
+   {...sample,id:'item-3',reference:'ITM-SOLD',status:'sold'},
+   {...sample,id:'item-4',reference:'ITM-EARLIER',created_at:'2026-11-12T21:00:00Z'},
+   {...sample,id:'item-5',reference:'ITM-OTHER',donation_id:'another-bag'},
+ );
+ render(<App/>);
+ await screen.findByRole('button',{name:/Being sorted/});
+ fireEvent.click(screen.getAllByRole('button',{name:'Inventory'})[0]);
+ fireEvent.change(screen.getByLabelText('Donor'),{target:{value:'donor-1'}});
+ fireEvent.change(screen.getByLabelText('Date added from'),{target:{value:'2026-11-14'}});
+ fireEvent.change(screen.getByLabelText('Item type'),{target:{value:'book'}});
+ fireEvent.change(screen.getByLabelText('Status'),{target:{value:'available'}});
+ fireEvent.click(screen.getByRole('button',{name:'Select filtered labels'}));
+ fireEvent.click(screen.getByRole('button',{name:'View QR labels (2)'}));
+ expect(screen.getByTitle('Inventory QR label preview').getAttribute('src')).toBe('/api/labels?ids=item-1%2Citem-2');
 });
 
 test('scanning the selected incoming bag receives it and selects its sorting workspace',async()=>{
@@ -97,7 +287,10 @@ test('Android native QR scanning selects the bag and native printing uses its ex
  const bag=await screen.findByRole('dialog',{name:'BAG-SECOND'});
  expect(within(bag).queryByRole('button',{name:'Send to warehouse'})).toBeNull();
  expect(scanQr).toHaveBeenCalled();
- fireEvent.click(within(bag).getByRole('button',{name:'Print QR label'}));
+ fireEvent.click(within(bag).getByRole('button',{name:'View & print QR label'}));
+ const preview=screen.getByRole('dialog',{name:'Donation bag QR'});
+ expect(within(preview).getByTitle('Donation bag QR label').getAttribute('src')).toBe('/api/labels?ids=bag-2#native');
+ fireEvent.click(within(preview).getByRole('button',{name:'Print one label per bag / box'}));
  expect(printLabels).toHaveBeenCalledWith('bag-2');
 });
 
@@ -127,8 +320,9 @@ test('sale entry is AED only and the submitted amount uses fils',async()=>{
  const sale=await screen.findByRole('dialog',{name:'Record a sale'});
  expect(within(sale).queryByRole('combobox',{name:'Currency'})).toBeNull();
  fireEvent.change(within(sale).getByLabelText('Sale price (AED) *'),{target:{value:'17.25'}});
+ fireEvent.change(within(sale).getByLabelText('Sale location *'),{target:{value:'The Palm'}});
  fireEvent.click(within(sale).getByRole('button',{name:'Confirm sale'}));
  await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>url==='/api/items/available/sale')).toBe(true));
  const call=fetchMock.mock.calls.find(([url])=>url==='/api/items/available/sale')!;
- expect(JSON.parse(call[1].body)).toMatchObject({currency:'AED',amount_minor:1725});
+ expect(JSON.parse(call[1].body)).toMatchObject({currency:'AED',amount_minor:1725,location:'The Palm'});
 });

@@ -16,6 +16,7 @@ RUN curl --fail --location --retry 3 https://services.gradle.org/distributions/g
     && mkdir -p /opt/gradle && unzip -q /tmp/gradle.zip -d /opt/gradle && rm /tmp/gradle.zip
 
 FROM tools AS build
+ARG GIVINGFLOW_DEFAULT_SERVER=http://192.168.70.5:8000
 WORKDIR /project
 COPY . .
 RUN --mount=type=cache,id=givingflow-android-signing,target=/root/.android \
