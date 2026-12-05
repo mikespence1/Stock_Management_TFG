@@ -29,9 +29,15 @@
 
 ### One-button local photo analysis
 
-On this server, start the web app and local model together with `docker compose --profile photo-ai up -d --wait`. Open http://localhost:8000 and sign in.
+On Windows, install and enable Qwen from this project folder:
 
-When the Docker `photo-model` service is running and `PHOTO_AI_LOCAL_MODEL=qwen2.5vl:3b` is set, open **Warehouse → Sort an item**, check the captured product photos, and select **Categorize with Qwen**. Review the item category and visible brand, description, and condition before applying. The app uses a buyer-approved catalog average or previously entered retail references for matching brand and item type. If neither is available, enter an original retail reference or approved asking price. Photos do not establish retail value or condition on their own.
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Enable-LocalPhotoAI.ps1
+```
+
+The installer downloads Qwen2.5-VL 3B only if missing, detects NVIDIA GPU support in Docker, builds the updated app, and checks analysis of three synthetic product photos before enabling it. It preserves the database passwords and enables the `photo-ai` Compose profile in the existing `.env`, so `docker compose up -d` starts both services in future. Model weights stay in the `photo_models` volume. For an installation created by `Deploy-Windows.ps1`, use `-ConfigFile .env.deploy -ProjectName thrift-for-good`; use `-CpuOnly` on a CPU host. On Linux, use the `photo-ai` profile and provision the same model volume; add `compose.gpu.yaml` only on an NVIDIA Docker host.
+
+Open **Warehouse → Sort an item**, capture the three photos, and confirm the photo check. Qwen analysis starts automatically after all three photos are saved and checked. Review the item category, colour, visible brand, care-label composition, description and condition, then choose **Apply item details**. **Categorize with Qwen** also lets you analyse fewer photos or retry. Changing the photos resets the photo check; the app never applies a response from an older photo set. There is no need to open ChatGPT or paste JSON. The app uses a buyer-approved catalog average or previously entered retail references for matching brand and item type. Qwen does not browse retailer websites. If no saved reference is available, enter a verified original retail reference or approved asking price. Photos do not establish retail value or condition on their own.
 
 The Ollama service runs on a private, internal Docker network with no published port. It receives re-encoded product images and sorting instructions. Its only mounted storage is its model volume. Provision the model separately before starting it on the isolated network. [Qwen vision model](https://ollama.com/library/qwen2.5vl:3b)
 

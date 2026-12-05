@@ -192,6 +192,113 @@ function setup(){
  vi.stubGlobal('fetch',fetchMock);return {data,fetchMock};
 }
 
+async function openPhotoSuggestionForm(suggestion:Record<string,any>, localQwen=false){
+ const {data,fetchMock}=setup();
+ Object.assign(data,{photo_ai_chatgpt_import:true});
+ if(localQwen)Object.assign(data,{photo_ai_available:true,photo_ai_local_model:'qwen2.5vl:3b'});
+ Object.assign(data.donations[0],{dropoff_location:'DIP'});
+ data.causes.unshift({id:'archived-cause',name:'Old fund',archived:true} as any);
+ const originalFetch=fetchMock.getMockImplementation()!;
+ let photoCount=0;
+ fetchMock.mockImplementation(async(url,options)=>{
+   if(url==='/api/uploads')return {ok:true,json:async()=>({filename:`photo-${++photoCount}.jpg`})};
+   if(url==='/api/photo-suggestions/import'){
+     expect(JSON.parse(options.body).result).toBe(JSON.stringify(suggestion));
+     return {ok:true,json:async()=>suggestion};
+   }
+   if(url==='/api/photo-suggestions'){
+     const body=JSON.parse(options.body);
+     expect(body.donation_id).toBe('bag-1');
+     expect(body.photos).toHaveLength(3);
+     expect(body.product_only_confirmed).toBe(true);
+     return {ok:true,json:async()=>suggestion};
+   }
+   if(url==='/api/items'){
+     const body=JSON.parse(options.body);
+     const item={...body,id:'new-item',reference:'ITM-NEW',status:'available',details:body};
+     data.items.push(item);
+     return {ok:true,json:async()=>item};
+   }
+   return originalFetch(url,options);
+ });
+ render(<App/>);
+ fireEvent.click(await screen.findByRole('button',{name:/Being sorted/}));
+ fireEvent.click(within(await screen.findByRole('dialog',{name:'Choose a donation bag'})).getByRole('button',{name:/Open manually/}));
+ fireEvent.click(within(await screen.findByRole('dialog',{name:'BAG-ORIGINAL'})).getByRole('button',{name:'Sort an item'}));
+ const form=await screen.findByRole('dialog',{name:'Sort an item'});
+ for(let index=1;index<=3;index++){
+   fireEvent.change(within(form).getByLabelText('Library'),{target:{files:[new File(['photo'],`${index}.jpg`,{type:'image/jpeg'})]}});
+   await within(form).findByRole('img',{name:`Item photo ${index}`});
+ }
+ fireEvent.click(within(form).getByRole('checkbox',{name:/I checked these photos/}));
+ if(!localQwen)fireEvent.click(within(form).getByText('Use my ChatGPT account'));
+ return {form,fetchMock};
+}
+
+test('Qwen automatically analyses the checked photo set once and fills the form without ChatGPT',async()=>{
+ const suggestion={item_type:'clothing',title:'Blue jeans',clothing_type:'Jeans',colour:'Blue',brand:'Test Brand',condition:'excellent',
+   material:'Cotton',materials:[{name:'Cotton',percent:100}],materials_unknown:false};
+ const {form,fetchMock}=await openPhotoSuggestionForm(suggestion,true);
+ const apply=await within(form).findByRole('button',{name:'Apply item details'});
+ expect(within(form).queryByText('Use my ChatGPT account')).toBeNull();
+ expect(within(form).queryByLabelText('Prompt for ChatGPT')).toBeNull();
+ expect(fetchMock.mock.calls.filter(([url])=>url==='/api/photo-suggestions')).toHaveLength(1);
+ expect(fetchMock.mock.calls.some(([url])=>url==='/api/photo-suggestions/import')).toBe(false);
+ fireEvent.click(apply);
+ expect((within(form).getByLabelText('Material on care label') as HTMLSelectElement).value).toBe('Cotton');
+ expect((within(form).getByLabelText('Colour') as HTMLSelectElement).value).toBe('Blue');
+ fireEvent(window,new Event('focus'));
+ await waitFor(()=>expect(fetchMock.mock.calls.filter(([url])=>url==='/api/bootstrap').length).toBeGreaterThan(1));
+ expect(fetchMock.mock.calls.filter(([url])=>url==='/api/photo-suggestions')).toHaveLength(1);
+ fireEvent.click(within(form).getByRole('button',{name:'Remove photo 3'}));
+ expect((within(form).getByRole('checkbox',{name:/I checked these photos/}) as HTMLInputElement).checked).toBe(false);
+ fireEvent.change(within(form).getByLabelText('Library'),{target:{files:[new File(['photo'],'replacement.jpg',{type:'image/jpeg'})]}});
+ await within(form).findByRole('img',{name:'Item photo 3'});
+ expect(fetchMock.mock.calls.filter(([url])=>url==='/api/photo-suggestions')).toHaveLength(1);
+ fireEvent.click(within(form).getByRole('checkbox',{name:/I checked these photos/}));
+ await within(form).findByRole('button',{name:'Apply item details'});
+ expect(fetchMock.mock.calls.filter(([url])=>url==='/api/photo-suggestions')).toHaveLength(2);
+});
+
+test.each([
+ {name:'100% cotton',material:'Cotton',materials:[{name:'Cotton',percent:100}],materials_unknown:false,mode:'Cotton'},
+ {name:'a readable blend',material:'Mix of materials / Other',materials:[{name:'Cotton',percent:98},{name:'Elastane',percent:2}],materials_unknown:false,mode:'blend'},
+ {name:'an unreadable label',material:'Mix of materials / Other',materials:[],materials_unknown:true,mode:'blend'},
+])('pasted photo JSON fills and saves $name, the sourced RRP and the default location and cause',async sample=>{
+ const suggestion={item_type:'clothing',title:'Blue jeans',description:'Blue denim jeans.',clothing_type:'Jeans',colour:'Blue',brand:'Test Brand',author:null,
+   material:sample.material,materials:sample.materials,materials_unknown:sample.materials_unknown,condition:'excellent',route:'Re-sale',
+   retail_aed_fils:35000,retail_source_url:'https://retailer.example/jeans',retail_price_basis:'exact'};
+ const {form,fetchMock}=await openPhotoSuggestionForm(suggestion);
+ const prompt=(within(form).getByLabelText('Prompt for ChatGPT') as HTMLTextAreaElement).value;
+ for(const required of ['RRP','Search the web','Dark Blue','resolve to Blue','materials_unknown','"Cotton","percent":100','Excellent, Very good, Good, Fair'])expect(prompt).toContain(required);
+ expect((within(form).getByLabelText('Stock location *') as HTMLSelectElement).value).toBe('Sustainability Hub');
+ expect((within(form).getByLabelText('Supporting cause *') as HTMLSelectElement).value).toBe('cause-1');
+ fireEvent.change(within(form).getByLabelText(/Paste ChatGPT/),{target:{value:JSON.stringify(suggestion)}});
+ fireEvent.click(within(form).getByRole('button',{name:'Review ChatGPT suggestion'}));
+ const apply=await within(form).findByRole('button',{name:'Apply item details'});
+ expect(within(form).getByText(/Visible condition: Excellent/)).toBeTruthy();
+ expect(within(form).getByRole('link',{name:'Check retailer source'}).getAttribute('href')).toBe(suggestion.retail_source_url);
+ fireEvent.click(apply);
+ expect((within(form).getByLabelText('Clothing type') as HTMLSelectElement).value).toBe('Jeans');
+ expect((within(form).getByLabelText('Colour') as HTMLSelectElement).value).toBe('Blue');
+ expect((within(form).getByLabelText('Material on care label') as HTMLSelectElement).value).toBe(sample.mode);
+ expect((within(form).getByLabelText('Original retail price (AED)') as HTMLInputElement).value).toBe('350');
+ expect((within(form).getByLabelText('Retail price source') as HTMLSelectElement).value).toBe('exact');
+ expect((within(form).getByLabelText('Asking price (AED, editable)') as HTMLInputElement).value).toBe('50');
+ if(sample.materials_unknown){
+   expect((within(form).getByRole('checkbox',{name:'Composition cannot be read / No label'}) as HTMLInputElement).checked).toBe(true);
+   expect(within(form).queryByLabelText('Material 1')).toBeNull();
+ }else if(sample.mode==='blend'){
+   expect((within(form).getByLabelText('Material 1') as HTMLSelectElement).value).toBe('Cotton');
+   expect((within(form).getAllByLabelText('%')[0] as HTMLInputElement).value).toBe('98');
+ }
+ fireEvent.submit(form.querySelector('form')!);
+ await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>url==='/api/items')).toBe(true));
+ const call=fetchMock.mock.calls.find(([url])=>url==='/api/items')!;
+ expect(JSON.parse(call[1].body)).toMatchObject({materials:sample.materials,materials_unknown:sample.materials_unknown,original_retail_fils:35000,
+   asking_price_minor:5000,location:'Sustainability Hub',cause_id:'cause-1',condition:'excellent',colour:'Blue',title_part:'Jeans'});
+});
+
 test('the top sorting cards open bags and sorting defaults to clothes with the original bag locked',async()=>{
  setup();render(<App/>);
  fireEvent.click(await screen.findByRole('button',{name:/Being sorted/}));

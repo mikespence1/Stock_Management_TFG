@@ -1,0 +1,10 @@
+# Enable alongside compose.yaml on a host with NVIDIA GPU support in Docker.
+services:
+  photo-model:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

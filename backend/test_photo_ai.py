@@ -2,6 +2,8 @@ import io
 import json
 
 import httpx
+import pytest
+from pydantic import ValidationError
 from PIL import Image
 
 from backend import photo_ai
@@ -77,3 +79,62 @@ def test_local_vision_uses_only_the_private_model_endpoint(monkeypatch):
     monkeypatch.setattr(photo_ai.httpx, 'Client', lambda **kw: transport_client(transport=httpx.MockTransport(reply), **kw))
     result = photo_ai.suggest(photo_ai.LocalVision('qwen2.5vl:3b'), [original.getvalue()])
     assert result['condition'] == 'good'
+
+
+def photo_reply(**changes):
+    reply = dict.fromkeys(photo_ai.PhotoSuggestion.model_fields)
+    reply.update(item_type='clothing', title='Blue jeans', **changes)
+    return reply
+
+
+def test_chatgpt_import_keeps_label_composition_and_sourced_rrp(monkeypatch):
+    monkeypatch.setattr(workspace, 'pii_engine', object())
+    reply = photo_reply(
+        colour='Dark Blue', condition='Excellent', material='Cotton',
+        materials=[{'name': 'cotton', 'percent': 100}], materials_unknown=False,
+        retail_aed_fils=35000, retail_source_url='https://retailer.example/jeans', retail_price_basis='exact',
+    )
+    result = workspace.import_photo_suggestion(workspace.ChatGPTSuggestionInput(result=json.dumps(reply)))
+    assert result['colour'] == 'Blue'
+    assert result['condition'] == 'excellent'
+    assert result['material'] == 'Cotton'
+    assert result['materials'] == [{'name': 'Cotton', 'percent': 100}]
+    assert result['materials_unknown'] is False
+    assert result['retail_aed_fils'] == 35000
+    assert result['retail_source_url'] == reply['retail_source_url']
+    assert result['retail_price_basis'] == 'exact'
+
+
+@pytest.mark.parametrize('colour,expected', [('Dark Blue', 'Blue'), ('navy', 'Blue'), ('Light Gray', 'Grey'),
+                                            ('Blue and white', 'Multicolour'), ('unrecognizable', None)])
+def test_suggestion_colours_use_dropdown_values(colour, expected):
+    result = photo_ai.normalize_suggestion(photo_ai.PhotoSuggestion(**photo_reply(colour=colour)))
+    assert result['colour'] == expected
+
+
+def test_readable_blend_preserves_percentages_and_unreadable_label_does_not_invent_them():
+    blend = photo_ai.PhotoSuggestion(**photo_reply(materials=[{'name': 'Cotton', 'percent': 98}, {'name': 'Elastane', 'percent': 2}]))
+    result = photo_ai.normalize_suggestion(blend)
+    assert result['material'] == 'Mix of materials / Other'
+    assert result['materials'] == [{'name': 'Cotton', 'percent': 98}, {'name': 'Elastane', 'percent': 2}]
+    assert result['materials_unknown'] is False
+    unknown = photo_ai.normalize_suggestion(photo_ai.PhotoSuggestion(**photo_reply(material='Mix of materials / Other', materials=[], materials_unknown=True)))
+    assert unknown['material'] == 'Mix of materials / Other'
+    assert unknown['materials'] == [] and unknown['materials_unknown'] is True
+    legacy = photo_ai.normalize_suggestion(photo_ai.PhotoSuggestion(**photo_reply(material='100% cotton')))
+    assert legacy['materials'] == [{'name': 'Cotton', 'percent': 100}]
+
+
+def test_incomplete_composition_and_unsafe_retail_link_are_rejected():
+    with pytest.raises(ValidationError):
+        photo_ai.PhotoSuggestion(**photo_reply(materials=[{'name': 'Cotton', 'percent': 70}]))
+    with pytest.raises(ValidationError):
+        photo_ai.PhotoSuggestion(**photo_reply(retail_source_url='javascript:alert(1)'))
+
+
+def test_unsourced_rrp_is_not_imported_and_direct_vision_does_not_set_its_own_price(monkeypatch):
+    monkeypatch.delenv('PHOTO_AI_RETAIL_CATALOG', raising=False)
+    reply = photo_ai.PhotoSuggestion(**photo_reply(retail_aed_fils=35000))
+    assert photo_ai.normalize_suggestion(reply, allow_retail_lookup=True)['retail_aed_fils'] is None
+    reply.retail_source_url = 'https://retailer.example/jeans'
+    assert photo_ai.normalize_suggestion(reply)['retail_aed_fils'] is None

@@ -965,6 +965,7 @@ def photo_suggestion(data: PhotoSuggestionInput, staff=Depends(staff_user), db: 
                        if details.get('original_retail_fils') and (details.get('brand') or '').strip().casefold() == brand]
             if amounts:
                 suggestion['retail_aed_fils'] = round(sum(amounts) / len(amounts))
+                suggestion['retail_price_basis'] = 'average'
         return suggestion
     except (httpx.HTTPError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise HTTPException(502, 'Photo AI could not return a suggestion. Continue sorting or try again.') from None
@@ -987,7 +988,7 @@ def import_photo_suggestion(data: ChatGPTSuggestionInput, staff=Depends(staff_us
         suggestion = photo_ai.PhotoSuggestion.model_validate_json(payload)
     except ValueError:
         raise HTTPException(422, 'Copy the complete JSON reply from ChatGPT and try again.') from None
-    return photo_ai.normalize_suggestion(suggestion)
+    return photo_ai.normalize_suggestion(suggestion, allow_retail_lookup=True)
 
 
 @app.get('/api/photos/{name}')
