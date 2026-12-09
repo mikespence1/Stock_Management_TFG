@@ -125,6 +125,7 @@ test('admins edit an existing account from Accounts',async()=>{
  fetchMock.mockImplementation(async(url,options)=>{
    if(url==='/api/staff')return {ok:true,json:async()=>[account]};
    if(url==='/api/staff/user-1'){
+     if(options.method==='DELETE')return {ok:true,json:async()=>({ok:true})};
      expect(options.method).toBe('PUT');
      expect(JSON.parse(options.body)).toEqual({name:'Updated name',username:'updated-user'});
      return {ok:true,json:async()=>({...account,name:'Updated name',email:'updated-user'})};
@@ -144,6 +145,11 @@ test('admins edit an existing account from Accounts',async()=>{
  fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
  const updated=within(await screen.findByRole('row',{name:/Updated name updated-user/}));
  expect(updated.getByRole('button',{name:'Reset password'})).toBeTruthy();
+ fireEvent.click(updated.getByRole('button',{name:'Delete account'}));
+ const confirmation=within(screen.getByRole('dialog',{name:'Delete account'}));
+ expect(confirmation.getByText('Updated name')).toBeTruthy();
+ fireEvent.click(confirmation.getByRole('button',{name:'Delete account'}));
+ await waitFor(()=>expect(screen.queryByRole('row',{name:/Updated name updated-user/})).toBeNull());
 });
 
 test('inventory deletion requires the exact confirmation',async()=>{
@@ -227,6 +233,20 @@ test('donation intake captures the declaration and the package count without a c
  const call=fetchMock.mock.calls.find(([url])=>url==='/api/donations')!;
  expect(JSON.parse(call[1].body)).toMatchObject({location:'Times Square',package_count:3,accepted_declaration:true});
 });
+test('Donations lists named donor bags and Warehouse retains anonymous bags',async()=>{
+ const {data}=setup();
+ data.donations.push({...data.donations[0],id:'no-donor-bag',reference:'BAG-NO-DONOR',donor_id:''});
+ data.donations.push(Object.assign({...data.donations[0],id:'anonymous-bag',reference:'BAG-ANONYMOUS'}, {anonymous:true}));
+ render(<App/>);
+ fireEvent.click((await screen.findAllByRole('button',{name:'Donations'}))[0]);
+ expect(screen.getByRole('button',{name:'BAG-ORIGINAL'})).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'BAG-ANONYMOUS'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'BAG-NO-DONOR'})).toBeNull();
+ fireEvent.click(screen.getAllByRole('button',{name:/^Warehouse/})[0]);
+ fireEvent.click(screen.getByRole('button',{name:/Being sorted/}));
+ expect(within(screen.getByRole('dialog',{name:'Choose a donation bag'})).getByText('BAG-ANONYMOUS')).toBeTruthy();
+});
+
 function setup(){
  vi.stubGlobal('matchMedia',vi.fn(()=>({matches:true})));
  const data={staff:{name:'Test Staff',email:'staff@example.com',role:'admin'},database:'postgresql',donors:[{id:'donor-1',name:'Original Donor'}],customers:[],items:[] as any[],sales:[] as any[],causes:[{id:'cause-1',name:'Community Fund'}],events:[],donations:[{id:'bag-1',reference:'BAG-ORIGINAL',donor_id:'donor-1',status:'sorting',created_at:'2026-11-14T00:00:00Z',location:'Warehouse'},{id:'bag-2',reference:'BAG-SECOND',donor_id:'donor-1',status:'in_transit',created_at:'2026-11-14T01:00:00Z',location:'Van'}]};

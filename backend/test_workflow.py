@@ -90,6 +90,33 @@ def test_admin_edits_staff_identity(client):
         assert user.post('/api/login', json={'email': 'original-user', 'password': 'initial-password'}).status_code == 401
         assert user.post('/api/login', json={'email': 'updated-user', 'password': 'initial-password'}).status_code == 200
 
+
+def test_admin_can_delete_user_but_cannot_delete_admin(client):
+    admin_id = bootstrap(client)['staff']['id']
+    assert client.delete(f'/api/staff/{admin_id}').status_code == 403
+    account = client.post('/api/staff', json={
+        'username': 'departing-user', 'name': 'Departing user', 'password': 'initial-password',
+    }).json()
+    path = f"/api/staff/{account['id']}"
+    with TestClient(module.app) as user:
+        assert user.post('/api/login', json={'email': 'departing-user', 'password': 'initial-password'}).status_code == 200
+        assert user.delete(path).status_code == 403
+        assert client.delete(path).status_code == 200
+        assert user.get('/api/bootstrap').status_code == 401
+        assert user.post('/api/login', json={'email': 'departing-user', 'password': 'initial-password'}).status_code == 401
+    assert all(row['id'] != account['id'] for row in client.get('/api/staff').json())
+
+
+def test_gulf_for_good_is_the_default_resale_cause(client):
+    cause = client.post('/api/causes', json={'name': 'Gulf for Good'}).json()
+    assert bootstrap(client)['default_cause_id'] == cause['id']
+    bag = sorting_bag(client)
+    fields = {'item_type': 'book', 'title': 'Resale book', 'author': 'Test author',
+              'condition': 'good', 'location': 'Shelf 2'}
+    result = create_item(client, bag, 'Re-sale', **fields)
+    assert result.status_code == 201, result.text
+    assert result.json()['cause_id'] == cause['id']
+
 def test_typed_donation_signature_is_saved_with_the_accepted_version(client, monkeypatch):
     monkeypatch.setenv('DONATION_TERMS_TEXT', 'Approved donation terms.')
     monkeypatch.setenv('DONATION_TERMS_VERSION', '2026-11')

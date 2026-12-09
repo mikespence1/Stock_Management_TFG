@@ -219,7 +219,10 @@ def authenticated_session(request: Request, db: Session):
 
 
 def staff_user(request: Request, db: Session = Depends(get_db)):
-    return db.get(Staff, authenticated_session(request, db).staff_id)
+    staff = db.get(Staff, authenticated_session(request, db).staff_id)
+    if staff is None:
+        raise HTTPException(401, 'Please sign in to continue.')
+    return staff
 
 
 def admin_user(staff: Staff = Depends(staff_user)):
@@ -333,8 +336,8 @@ class ItemInput(BaseModel):
         if self.category == 'Re-sale':
             if self.item_type not in RESALE_TYPES:
                 raise ValueError('Choose an eligible item type for resale.')
-            if not self.condition or not self.location.strip() or not (self.cause_id or os.getenv('ACTIVE_CAUSE_ID', '').strip()):
-                raise ValueError('Resale requires condition, storage location and a cause.')
+            if not self.condition or not self.location.strip():
+                raise ValueError('Resale requires condition and a storage location.')
             if self.asking_price_minor and self.condition not in (
                 {'excellent', 'very good', 'good'} if self.item_type == 'luxury' else {'excellent'}
             ):
@@ -445,9 +448,16 @@ def configured_cause_id(db):
     return cause.id if cause and not cause.archived else ''
 
 
+def default_cause_id(db):
+    return db.scalar(select(Cause.id).where(Cause.name == 'Gulf for Good', Cause.archived.is_(False))
+                     .order_by(Cause.id).limit(1))
+
+
 def apply_item(db, item, data):
     if data.category == 'Re-sale':
-        data.cause_id = configured_cause_id(db) or data.cause_id
+        data.cause_id = configured_cause_id(db) or data.cause_id or default_cause_id(db)
+        if not data.cause_id:
+            raise HTTPException(422, 'Choose a cause for the resale item.')
     if data.cause_id:
         cause = require(db, Cause, data.cause_id)
         if cause.archived and item.cause_id != cause.id:
@@ -627,6 +637,20 @@ def reset_staff_password(key: str, data: StaffPasswordInput, admin=Depends(admin
     db.commit()
     return {'ok': True, 'signed_out': key == admin.id}
 
+
+@app.delete('/api/staff/{key}')
+def delete_staff(key: str, admin=Depends(admin_user), db: Session = Depends(get_db)):
+    account = db.scalar(select(Staff).where(Staff.id == key).with_for_update())
+    if account is None:
+        raise HTTPException(404, 'Account not found.')
+    if account.role == 'admin':
+        raise HTTPException(403, 'Administrator accounts cannot be deleted.')
+    db.execute(delete(LoginSession).where(LoginSession.staff_id == key))
+    db.delete(account)
+    db.commit()
+    return {'ok': True}
+
+
 login_attempts = {}
 
 @app.post('/api/login')
@@ -696,6 +720,7 @@ def bootstrap(staff=Depends(staff_user), db: Session = Depends(get_db)):
     result['public_base_url'] = os.getenv('PUBLIC_BASE_URL', 'http://localhost:8000')
     result['donation_terms'] = donation_terms_config()
     result['active_cause_id'] = configured_cause_id(db)
+    result['default_cause_id'] = default_cause_id(db)
     result['shopify_pos_only'] = shopify_pos_only()
     photo_provider = photo_ai.settings() if pii_engine is not None else None
     result['photo_ai_available'] = photo_provider is not None
@@ -928,7 +953,8 @@ def sell(key: str, data: SaleInput, staff=Depends(staff_user), db: Session = Dep
         if require(db, Customer, data.customer_id).archived:
             raise HTTPException(422, 'Choose an active customer.')
     sale = Sale(item_id=key, customer_id=data.customer_id, amount_minor=data.amount_minor,
-                currency=data.currency, cause_id=item.cause_id, location=data.location)
+                currency=data.currency, cause_id=item.cause_id or configured_cause_id(db) or default_cause_id(db),
+                location=data.location)
     db.add(sale)
     item.status, item.listed_online = 'sold', False
     record(db, key, f'Sold for {data.currency} {data.amount_minor / 100:.2f}', staff.name)
