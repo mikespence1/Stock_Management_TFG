@@ -99,6 +99,53 @@ test('desktop opens Donations and both avatars show the signed-in staff initials
  expect(within(screen.getByRole('complementary')).getByText('JS')).toBeTruthy();
 });
 
+test('Android users land on Donations and can edit inventory without a delete action',async()=>{
+ const {data}=setup();
+ data.staff.role='user';
+ vi.stubGlobal('GivingFlowAndroid',{});
+ data.items.push({id:'item-1',reference:'ITM-BOOK',donation_id:'bag-1',category:'Re-sale',item_type:'book',
+   title:'Test book',status:'available',details:{},location:'Shelf',version:1,created_at:'2026-11-14T00:00:00Z'});
+ render(<App/>);
+ await screen.findByRole('button',{name:'Receive donation'});
+ const navigation=within(screen.getByRole('navigation'));
+ expect(navigation.getAllByRole('button').map(button=>button.querySelector('span')?.textContent))
+   .toEqual(['Donations','Warehouse','Inventory']);
+ expect(screen.queryByRole('link',{name:'Process guide'})).toBeNull();
+ fireEvent.click(navigation.getByRole('button',{name:'Inventory'}));
+ fireEvent.click(await screen.findByRole('button',{name:/Test book/}));
+ const item=within(screen.getByRole('dialog',{name:'Test book'}));
+ expect(item.getByRole('button',{name:'Edit item'})).toBeTruthy();
+ expect(item.queryByRole('button',{name:'Delete item'})).toBeNull();
+});
+
+test('admins edit an existing account from Accounts',async()=>{
+ const {fetchMock}=setup();
+ const account={id:'user-1',name:'Original name',email:'original-user',role:'user'};
+ const originalFetch=fetchMock.getMockImplementation()!;
+ fetchMock.mockImplementation(async(url,options)=>{
+   if(url==='/api/staff')return {ok:true,json:async()=>[account]};
+   if(url==='/api/staff/user-1'){
+     expect(options.method).toBe('PUT');
+     expect(JSON.parse(options.body)).toEqual({name:'Updated name',username:'updated-user'});
+     return {ok:true,json:async()=>({...account,name:'Updated name',email:'updated-user'})};
+   }
+   return originalFetch(url,options);
+ });
+ render(<App/>);
+ fireEvent.click((await screen.findAllByRole('button',{name:'Accounts'}))[0]);
+ fireEvent.click(await screen.findByRole('button',{name:'Edit account'}));
+ const dialog=within(screen.getByRole('dialog',{name:'Edit account'}));
+ const displayName=dialog.getByLabelText('Display name') as HTMLInputElement;
+ const username=dialog.getByLabelText('Username') as HTMLInputElement;
+ expect(displayName.value).toBe('Original name');
+ expect(username.value).toBe('original-user');
+ fireEvent.change(displayName,{target:{value:'Updated name'}});
+ fireEvent.change(username,{target:{value:'updated-user'}});
+ fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
+ const updated=within(await screen.findByRole('row',{name:/Updated name updated-user/}));
+ expect(updated.getByRole('button',{name:'Reset password'})).toBeTruthy();
+});
+
 test('inventory deletion requires the exact confirmation',async()=>{
  const {data,fetchMock}=setup();
  data.items.push({id:'item-1',reference:'ITM-SHIRT',donation_id:'bag-1',category:'Donate',item_type:'clothing',
@@ -182,7 +229,7 @@ test('donation intake captures the declaration and the package count without a c
 });
 function setup(){
  vi.stubGlobal('matchMedia',vi.fn(()=>({matches:true})));
- const data={staff:{name:'Test Staff',email:'staff@example.com'},database:'postgresql',donors:[{id:'donor-1',name:'Original Donor'}],customers:[],items:[] as any[],sales:[] as any[],causes:[{id:'cause-1',name:'Community Fund'}],events:[],donations:[{id:'bag-1',reference:'BAG-ORIGINAL',donor_id:'donor-1',status:'sorting',created_at:'2026-11-14T00:00:00Z',location:'Warehouse'},{id:'bag-2',reference:'BAG-SECOND',donor_id:'donor-1',status:'in_transit',created_at:'2026-11-14T01:00:00Z',location:'Van'}]};
+ const data={staff:{name:'Test Staff',email:'staff@example.com',role:'admin'},database:'postgresql',donors:[{id:'donor-1',name:'Original Donor'}],customers:[],items:[] as any[],sales:[] as any[],causes:[{id:'cause-1',name:'Community Fund'}],events:[],donations:[{id:'bag-1',reference:'BAG-ORIGINAL',donor_id:'donor-1',status:'sorting',created_at:'2026-11-14T00:00:00Z',location:'Warehouse'},{id:'bag-2',reference:'BAG-SECOND',donor_id:'donor-1',status:'in_transit',created_at:'2026-11-14T01:00:00Z',location:'Van'}]};
  const fetchMock=vi.fn(async(input:any,options:any)=>{
    const url=String(input);let body:any=data;
    if(url.startsWith('/api/resolve'))body={kind:'donation',id:url.includes('WRONG')?'bag-1':'bag-2'};

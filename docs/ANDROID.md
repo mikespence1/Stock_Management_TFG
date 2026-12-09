@@ -32,7 +32,7 @@ You can change the PC address later using the native **Server** button. The app 
 
 Native camera capture and QR scanning work over the configured local HTTP connection; they do not depend on browser getUserMedia or Google Play services. The QR decoder is bundled in the APK. The optional photo library uses Android’s document picker. Photos are compressed and rotated correctly before saving to the PC database.
 
-The APK loads the workspace from the PC, so normal frontend/backend changes are available after refreshing the app. To refresh the installed Android workspace, reopen the app or choose **Server** and reconnect. On iPhone or iPad, open the server address in Safari to use the mobile web workspace.
+The APK loads the workspace from the PC, so normal frontend/backend changes are available after refreshing the app. To refresh the installed Android workspace, reopen the app or choose **Server** and reconnect. Native camera changes require installing the newer APK. Android test version 0.4.6 opens the rear camera for item photos when the device has one. On iPhone or iPad, open the server address in Safari to use the mobile web workspace.
 
 Android test version 0.4.5 defaults QR printing to Index Card 3 ? 5 in landscape, saves Shopify draft JSON through the Android file picker, supports portrait and landscape layouts and prefills this PC?s NetBird address on new installs. Existing installs keep their saved server address. The mobile tables stack into labeled rows, and navigation wraps to fit the screen.
 

@@ -30,6 +30,9 @@ def client(monkeypatch):
     monkeypatch.setenv('STAFF_EMAIL', 'staff@givingflow.local')
     monkeypatch.setenv('STAFF_PASSWORD', 'GivingFlow123!')
     with TestClient(module.app) as c:
+        with module.SessionLocal() as db:
+            db.scalar(select(module.Staff).where(module.Staff.email == 'staff@givingflow.local')).role = 'admin'
+            db.commit()
         assert c.post('/api/login', json={'email':'staff@givingflow.local','password':'GivingFlow123!'}).status_code == 200
         yield c
     if url:
@@ -39,6 +42,53 @@ def client(monkeypatch):
 
 def bootstrap(client):
     return client.get('/api/bootstrap').json()
+
+
+def test_user_permissions_and_admin_password_reset(client):
+    account = client.post('/api/staff', json={
+        'username': 'shop-user', 'name': 'Shop User', 'password': 'first-password',
+    })
+    assert account.status_code == 201
+    assert account.json()['role'] == 'user'
+    assert 'password' not in account.json()
+    assert client.get('/api/staff').status_code == 200
+    bag = sorting_bag(client)
+    item = create_item(client, bag, 'Dispose', item_type='textiles', title='Recycling batch',
+                       piece_count=2, weight_kg=1).json()
+    with TestClient(module.app) as user:
+        assert user.post('/api/login', json={'email': 'shop-user', 'password': 'first-password'}).status_code == 200
+        workspace = bootstrap(user)
+        assert workspace['staff']['role'] == 'user'
+        assert 'phone' not in workspace['donors'][0]
+        assert user.post('/api/donations', json={'anonymous': True, 'location': 'DIP'}).status_code == 201
+        assert user.delete(f"/api/items/{item['id']}").status_code == 403
+        assert user.post('/api/causes', json={'name': 'Blocked'}).status_code == 403
+        assert user.put(f"/api/donors/{workspace['donors'][0]['id']}", json={'name': 'Blocked'}).status_code == 403
+        assert user.get('/api/staff').status_code == 403
+        assert user.put(f"/api/staff/{account.json()['id']}/password", json={'password': 'blocked-password'}).status_code == 403
+        assert client.put(f"/api/staff/{account.json()['id']}/password", json={'password': 'second-password'}).status_code == 200
+        assert user.get('/api/bootstrap').status_code == 401
+        assert user.post('/api/login', json={'email': 'shop-user', 'password': 'first-password'}).status_code == 401
+        assert user.post('/api/login', json={'email': 'shop-user', 'password': 'second-password'}).status_code == 200
+
+
+def test_admin_edits_staff_identity(client):
+    account = client.post('/api/staff', json={
+        'username': 'original-user', 'name': 'Original name', 'password': 'initial-password',
+    }).json()
+    path = f"/api/staff/{account['id']}"
+    changes = {'username': ' Updated-User ', 'name': ' Updated name '}
+    assert client.put(path, json={**changes, 'username': 'STAFF@givingflow.local'}).status_code == 409
+    with TestClient(module.app) as user:
+        assert user.post('/api/login', json={'email': 'original-user', 'password': 'initial-password'}).status_code == 200
+        assert user.put(path, json=changes).status_code == 403
+        response = client.put(path, json=changes)
+        assert response.status_code == 200
+        updated = {**account, 'email': 'updated-user', 'name': 'Updated name'}
+        assert response.json() == updated
+        assert bootstrap(user)['staff'] == updated
+        assert user.post('/api/login', json={'email': 'original-user', 'password': 'initial-password'}).status_code == 401
+        assert user.post('/api/login', json={'email': 'updated-user', 'password': 'initial-password'}).status_code == 200
 
 def test_typed_donation_signature_is_saved_with_the_accepted_version(client, monkeypatch):
     monkeypatch.setenv('DONATION_TERMS_TEXT', 'Approved donation terms.')

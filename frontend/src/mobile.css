@@ -22,6 +22,8 @@
     overflow-wrap: anywhere;
 }
 [data-mobile-layout] .app-shell { display: block; }
+.topbar .mobile-sign-out { display: none; }
+[data-mobile-layout] .topbar .mobile-sign-out { display: inline-flex; }
 [data-mobile-layout] .sidebar { display: none; }
 [data-mobile-layout] .main-shell { margin-left: 0; }
 [data-mobile-layout] .main-shell > main { max-width: 100%; padding-inline: 14px; }

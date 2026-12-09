@@ -30,8 +30,8 @@ def read_username():
 
 def manage_account(command):
     with SessionLocal() as db:
-        if command == 'ensure' and db.scalar(select(Staff.id).limit(1)):
-            print('A staff account already exists.')
+        if command == 'ensure' and db.scalar(select(Staff.id).where(Staff.role == 'admin').limit(1)):
+            print('An administrator account already exists.')
             return 0
         if not sys.stdin.isatty():
             print('Run this command in an interactive terminal.', file=sys.stderr)
@@ -51,15 +51,15 @@ def manage_account(command):
             print('This username is already in use.', file=sys.stderr)
             return 1
         display_name = input('Name displayed in the app: ').strip() or username
-        db.add(Staff(email=username, name=display_name, password=password_hash(read_password())))
+        db.add(Staff(email=username, name=display_name, role='admin', password=password_hash(read_password())))
         db.commit()
-        print('Staff account created.')
+        print('Administrator account created.')
         return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['ensure', 'reset'], help='Create the first staff account, or reset an existing password.')
+    parser.add_argument('command', choices=['ensure', 'reset'], help='Create the first administrator, or reset an existing password.')
     try:
         return manage_account(parser.parse_args().command)
     except (EOFError, KeyboardInterrupt):

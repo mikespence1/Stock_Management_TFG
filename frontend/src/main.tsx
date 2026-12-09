@@ -14,8 +14,9 @@ import BrandLogo from './BrandLogo';
 import Overview from './Overview';
 
 type Row = Record<string, any>;
-type Page = 'Overview' | 'Donations' | 'Warehouse' | 'Inventory' | 'People' | 'Causes' | 'Process guide';
-const pageLinks: Record<string, Page> = {overview:'Overview',donations:'Donations',warehouse:'Warehouse',inventory:'Inventory',people:'People',causes:'Causes','process-guide':'Process guide'};
+type Page = 'Overview' | 'Donations' | 'Warehouse' | 'Inventory' | 'People' | 'Causes' | 'Accounts' | 'Process guide';
+const userPages: Page[] = ['Donations', 'Warehouse', 'Inventory'];
+const pageLinks: Record<string, Page> = {overview:'Overview',donations:'Donations',warehouse:'Warehouse',inventory:'Inventory',people:'People',causes:'Causes',accounts:'Accounts','process-guide':'Process guide'};
 const categories = ['Re-sale', 'Donate', 'Mend', 'Clean', 'Dispose'];
 const weightRoutes = ['Outlet', 'Donate', 'Recycle'];
 const routeLabel: Record<string,string> = {Clean:'Wash',Dispose:'Recycle'};
@@ -37,19 +38,22 @@ function Badge({children, color = 'gray'}: {children:React.ReactNode,color?:stri
 function Field({label,children, wide=false}: {label:string,children:React.ReactNode,wide?:boolean}) {return <label className={`field ${wide?'wide':''}`}><span>{label}</span>{children}</label>;}
 function Modal({title,subtitle,children,close,wide=false,className=''}: {title:string,subtitle?:string,children:React.ReactNode,close:()=>void,wide?:boolean,className?:string}) {return <div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><section className={`modal ${wide?'large':''} ${className}`} role="dialog" aria-modal="true" aria-label={title}><header><div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div><button className="icon-button" onClick={close} aria-label="Close dialog"><X size={21}/></button></header>{children}</section></div>;}
 export function App() {
- const [page,setPage]=useState<Page>(()=>{
+ const [requestedPage,setPage]=useState<Page|null>(()=>{
    const linkedPage = pageLinks[new URLSearchParams(window.location.search).get('page') ?? ''];
    if(linkedPage && Object.values(pageLinks).includes(linkedPage))return linkedPage;
-   return isAndroidApp()||window.matchMedia?.('(pointer: coarse) and (max-width: 1100px)').matches?'Warehouse':'Donations';
+   return null;
  });
  const [data,setData]=useState<Row|null>(null), [login,setLogin]=useState(false), [initial,setInitial]=useState(true);
- const [demoSignIn,setDemoSignIn]=useState(false);
+ const isAdmin=data?.staff.role==='admin';
+ const mobileWorkspace=isAndroidApp()||window.matchMedia?.('(pointer: coarse) and (max-width: 1100px)').matches;
+ const page=requestedPage&&(!data||isAdmin||userPages.includes(requestedPage))?requestedPage:isAdmin&&mobileWorkspace?'Warehouse':'Donations';
  const [email,setEmail]=useState(''), [password,setPassword]=useState(''), [error,setError]=useState(''), [notice,setNotice]=useState(''), [busy,setBusy]=useState(false);
- const [category,setCategory]=useState('Re-sale'), [query,setQuery]=useState(''), [type,setType]=useState('all'), [status,setStatus]=useState(()=>{
+ const [category,setCategory]=useState('Re-sale'), [query,setQuery]=useState(''), [type,setType]=useState('all'), [requestedStatus,setStatus]=useState(()=>{
    const linkedStatus=new URLSearchParams(window.location.search).get('status');
-   if(page==='Inventory'&&(linkedStatus==='sold'||linkedStatus==='available'))return linkedStatus;
-   return page==='Donations'?'all':'active';
+   if(requestedPage==='Inventory'&&(linkedStatus==='sold'||linkedStatus==='available'))return linkedStatus;
+   return '';
  }), [view,setView]=useState('grid');
+ const status=requestedStatus||(page==='Donations'?'all':'active');
  const [modal,setModal]=useState(''), [selected,setSelected]=useState<{kind:string,id:string}|null>(null), [sortBag,setSortBag]=useState(''), [sortRoute,setSortRoute]=useState('Re-sale'), [reclassify,setReclassify]=useState<Row|null>(null), [peopleTab,setPeopleTab]=useState('donors');
  const [selectedLabels,setSelectedLabels]=useState<string[]>([]), [donorId,setDonorId]=useState('');
  const [inventoryDonor,setInventoryDonor]=useState(''), [dateFrom,setDateFrom]=useState(''), [dateTo,setDateTo]=useState('');
@@ -77,9 +81,6 @@ export function App() {
      }catch(e){
        if(stopped)return;
        if((e as {status?:number}).status===401){
-         const config=await api('/sign-in-config').catch(()=>null);
-         if(stopped)return;
-         if(config?.demo){setDemoSignIn(true);setEmail('staff@givingflow.local');}
          setLogin(true);
          setInitial(false);
          return;
@@ -148,7 +149,7 @@ export function App() {
    setError('');
    try{
      const result=await fn();
-     if(result?.signed_out){setData(null);setLogin(true);setSelected(null);setModal('');return result;}
+     if(result?.signed_out){setData(null);setLogin(true);setSelected(null);setModal('');setDirectory(null);setInventoryEdit(null);setLabelPreview([]);setSingleLabel(null);return result;}
      if(data){
        try{await refresh();}
        catch{
@@ -171,7 +172,7 @@ export function App() {
      setBusy(writes.current>0);
    }
  }
- const navigate=(p:Page)=>{setPage(p);setQuery('');setStatus(p==='Donations'?'all':'active');setInventoryDonor('');setDateFrom('');setDateTo('');setType('all');setSelectedLabels([]);};
+ const navigate=(p:Page)=>{if(!isAdmin&&!userPages.includes(p))return;setPage(p);setQuery('');setStatus(p==='Donations'?'all':'active');setInventoryDonor('');setDateFrom('');setDateTo('');setType('all');setSelectedLabels([]);};
  const [printBatch,setPrintBatch]=useState<string[]>([]);
  const [singleLabel,setSingleLabel]=useState<{id:string;kind:'bag'|'item'}|null>(null);
  const singleLabelTitle=singleLabel?.kind==='bag'?'Donation bag QR':'Product QR';
@@ -189,9 +190,12 @@ export function App() {
    if(r){setExpectedScanBag('');setModal('');setSelected(r);if(r.kind==='donation'){setProcessingBag(r.id);setPage('Warehouse');setQuery('');setStatus('active');setType('all');setSelectedLabels([]);}}
  };
  if(initial)return <div className="loading"><BrandLogo/><h2>Opening Thrift for Good…</h2></div>;
- if(login||!data)return <div className="login-page"><div className="login-intro"><div className="brand"><BrandLogo/></div><span className="eyebrow">SMALL ACTS. LASTING IMPACT.</span><h1>Good things<br/>deserve a<br/><em>second chapter.</em></h1><p>From a bag at the door to a little more good in the world. One connected workspace for your charity shop.</p><div className="login-art"><Shirt size={80}/><ArrowRight/><Heart size={65}/></div><small>Receive · Sort · Give again</small></div><form className="login-form" onSubmit={async e=>{e.preventDefault();const r=await run(()=>api('/login',{email,password}));if(r)setLogin(false);}}><Badge color="green">Staff workspace</Badge><h2>Welcome back</h2><p>Sign in to keep good things moving.</p><Field label="Username or email"><input type="text" autoCapitalize="none" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username"/></Field><Field label="Password"><input type="password" required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></Field>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>{busy?'Signing in…':'Sign in'}<ArrowRight size={17}/></button>{demoSignIn&&<div className="demo-note"><b>Local prototype</b><br/>Demo password: <code>GivingFlow123!</code><br/>All sample people and transactions are fictional.</div>}</form></div>;
+ if(login||!data)return <div className="login-page"><div className="login-intro"><div className="brand"><BrandLogo/></div><span className="eyebrow">SMALL ACTS. LASTING IMPACT.</span><h1>Good things<br/>deserve a<br/><em>second chapter.</em></h1><p>From a bag at the door to a little more good in the world. One connected workspace for your charity shop.</p><div className="login-art"><Shirt size={80}/><ArrowRight/><Heart size={65}/></div><small>Receive · Sort · Give again</small></div><form className="login-form" onSubmit={async e=>{e.preventDefault();const r=await run(()=>api('/login',{email,password}));if(r){setPassword('');setLogin(false);if(r.role==='user')navigate('Donations');}}}><Badge color="green">Staff workspace</Badge><h2>Welcome back</h2><p>Sign in to keep good things moving.</p><Field label="Username or email"><input type="text" autoCapitalize="none" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="username"/></Field><Field label="Password"><input type="password" required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></Field>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>{busy?'Signing in…':'Sign in'}<ArrowRight size={17}/></button></form></div>;
  const {items:allItems,donations,donors,customers,causes,events,sales}=data;
  const items=allItems.filter((item:Row)=>!item.archived);
+ const navigation = ([['Overview',LayoutDashboard],['Donations',ShoppingBag],['Warehouse',Warehouse],['Inventory',Box],['People',Users],['Causes',Heart],['Accounts',Users]] as const)
+   .filter(([p])=>isAdmin||userPages.includes(p));
+ const signOut=()=>run(()=>api('/logout',{}));
  const initials=String(data.staff.name).trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase();
  const donorFor=(bag:Row)=>donors.find((x:Row)=>x.id===bag?.donor_id);
  const causeName=(id:string)=>causes.find((x:Row)=>x.id===id)?.name||'Unassigned';
@@ -219,10 +223,10 @@ export function App() {
  const action=async(entity:Row,kind:string,name:string,extra:Row={})=>run(()=>api(`/${kind}/${entity.id}/action`,{action:name,version:entity.version,...extra}), 'Record updated');
  const mainActions=<><button className="button secondary" onClick={()=>setModal('scan')}><ScanLine size={17}/>Scan QR</button><button className="button primary" onClick={()=>page==='Donations'?setModal('intake'):openSort()}><Plus size={18}/>{page==='Donations'?'Receive donation':'Sort an item'}</button></>;
  return <div className="app-shell">
-  <aside className="sidebar"><a className="brand" href="/" onClick={e=>{e.preventDefault();navigate('Overview');}}><BrandLogo/></a><span className="nav-label">WORKSPACE</span><nav>{([['Overview',LayoutDashboard],['Donations',ShoppingBag],['Warehouse',Warehouse],['Inventory',Box],['People',Users],['Causes',Heart]] as const).map(([p,Icon])=><button key={p} className={page===p?'active':''} onClick={()=>navigate(p)}><Icon size={18}/><span>{p}</span>{p==='Warehouse'&&<small>{activeItems.length}</small>}</button>)}</nav><div className="sidebar-bottom"><div className="impact-note"><span className="little-spark">✧</span><b>Every item has a next chapter.</b><p>Let’s make it a good one.</p></div><button className={`guide-link ${page==='Process guide'?'active':''}`} onClick={()=>navigate('Process guide')}><CircleHelp size={18}/>Process guide<ArrowUpRight size={15}/></button><div className="staff-profile"><span className="avatar">{initials}</span><div><b>{data.staff.name}</b><small>{data.staff.title||"Staff"}</small></div><button aria-label="Sign out" className="icon-button" onClick={async()=>{const r=await run(()=>api('/logout',{}));if(r){setData(null);setLogin(true);}}}><LogOut size={17}/></button></div></div></aside>
-  <div className="main-shell"><header className="topbar"><div>{!isAndroidApp()&&<span className="mobile-brand"><BrandLogo/></span>}<span className="breadcrumb-label">Workspace</span><ChevronRight className="breadcrumb-chevron" size={13}/><b className="breadcrumb-page">{page}</b></div><div className="topbar-right"><span className="connection"><i/>{data.database==='postgresql'?'PostgreSQL connected':'Local SQLite demo'}</span><span className="top-date">{new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</span><a className="mobile-guide-link" href="/?page=process-guide" onClick={e=>{e.preventDefault();navigate('Process guide');}} aria-current={page==='Process guide'?'page':undefined}>Process guide</a><button className="avatar small" aria-label="Open people" title={[data.staff.name,data.staff.title].filter(Boolean).join(" ? ")} onClick={()=>navigate('People')}>{initials}</button></div></header>
-  <main><div className="page-heading"><div><span className="eyebrow">{page==='Warehouse'?'A LITTLE ORGANISATION. A LOT OF GOOD.':'THE NEXT CHAPTER STARTS HERE.'}</span><h1>{page==='Warehouse'?'The sorting room':page==='Overview'?'Overview':page==='Donations'?'Every bag is a beginning':page==='Inventory'?'Everything, accounted for':page==='People'?'The people behind the good':page==='Causes'?'Where the good goes':'From donation to destination'}<span className="title-dot">.</span></h1><p>{page==='Warehouse'?'A place for everything. A purpose for every item.':page==='Donations'?'Welcome a donor, label a bag, and send it on its way.':page==='Inventory'?'Follow every item from the first sort to its final home.':page==='People'?'Donors, customers, and the preferences that matter.':page==='Causes'?'Connect every sale to a cause worth supporting.':page==='Process guide'?'One bag code. Individual item codes. A clear trail all the way.':'A clear view of your shop’s daily impact.'}</p></div><div className="heading-actions">{['Warehouse','Donations','Inventory','Overview'].includes(page)&&mainActions}{page==='People'&&<button className="button primary" onClick={()=>setDirectory({collection:peopleTab as 'donors'|'customers'})}><Plus size={17}/>{peopleTab==='donors'?'Add donor':'Add customer'}</button>}{page==='Causes'&&<button className="button primary" onClick={()=>setDirectory({collection:'causes'})}><Plus size={17}/>Add a cause</button>}</div></div>
-  <div className="mobile-nav">{(['Overview','Donations','Warehouse','Inventory','People','Causes'] as Page[]).map(p=><button className={p===page?'active':''} onClick={()=>navigate(p)} key={p}>{p}</button>)}</div>
+  <aside className="sidebar"><a className="brand" href="/" onClick={e=>{e.preventDefault();navigate(isAdmin?'Overview':'Donations');}}><BrandLogo/></a><span className="nav-label">WORKSPACE</span><nav>{navigation.map(([p,Icon])=><button key={p} className={page===p?'active':''} onClick={()=>navigate(p)}><Icon size={18}/><span>{p}</span>{p==='Warehouse'&&<small>{activeItems.length}</small>}</button>)}</nav><div className="sidebar-bottom"><div className="impact-note"><span className="little-spark">✧</span><b>Every item has a next chapter.</b><p>Let’s make it a good one.</p></div>{isAdmin&&<button className={`guide-link ${page==='Process guide'?'active':''}`} onClick={()=>navigate('Process guide')}><CircleHelp size={18}/>Process guide<ArrowUpRight size={15}/></button>}<div className="staff-profile"><span className="avatar">{initials}</span><div><b>{data.staff.name}</b><small>{data.staff.title||"Staff"}</small></div><button aria-label="Sign out" className="icon-button" onClick={signOut}><LogOut size={17}/></button></div></div></aside>
+  <div className="main-shell"><header className="topbar"><div>{!isAndroidApp()&&<span className="mobile-brand"><BrandLogo/></span>}<span className="breadcrumb-label">Workspace</span><ChevronRight className="breadcrumb-chevron" size={13}/><b className="breadcrumb-page">{page}</b></div><div className="topbar-right"><span className="connection"><i/>{data.database==='postgresql'?'PostgreSQL connected':'Local SQLite demo'}</span><span className="top-date">{new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</span>{isAdmin&&<a className="mobile-guide-link" href="/?page=process-guide" onClick={e=>{e.preventDefault();navigate('Process guide');}} aria-current={page==='Process guide'?'page':undefined}>Process guide</a>}{isAdmin&&<button className="avatar small" aria-label="Open people" title={data.staff.name} onClick={()=>navigate('People')}>{initials}</button>}<button className="icon-button mobile-sign-out" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></header>
+  <main><div className="page-heading"><div><span className="eyebrow">{page==='Warehouse'?'A LITTLE ORGANISATION. A LOT OF GOOD.':'THE NEXT CHAPTER STARTS HERE.'}</span><h1>{page==='Warehouse'?'The sorting room':page==='Overview'?'Overview':page==='Donations'?'Every bag is a beginning':page==='Inventory'?'Everything, accounted for':page==='People'?'The people behind the good':page==='Causes'?'Where the good goes':page==='Accounts'?'Staff accounts':'From donation to destination'}<span className="title-dot">.</span></h1><p>{page==='Warehouse'?'A place for everything. A purpose for every item.':page==='Donations'?'Welcome a donor, label a bag, and send it on its way.':page==='Inventory'?'Follow every item from the first sort to its final home.':page==='People'?'Donors, customers, and the preferences that matter.':page==='Causes'?'Connect every sale to a cause worth supporting.':page==='Accounts'?'Create and edit staff accounts, or reset passwords.':page==='Process guide'?'One bag code. Individual item codes. A clear trail all the way.':'A clear view of your shop’s daily impact.'}</p></div><div className="heading-actions">{['Warehouse','Donations','Inventory','Overview'].includes(page)&&mainActions}{page==='People'&&<button className="button primary" onClick={()=>setDirectory({collection:peopleTab as 'donors'|'customers'})}><Plus size={17}/>{peopleTab==='donors'?'Add donor':'Add customer'}</button>}{page==='Causes'&&<button className="button primary" onClick={()=>setDirectory({collection:'causes'})}><Plus size={17}/>Add a cause</button>}</div></div>
+  <div className="mobile-nav">{navigation.map(([p])=><button className={p===page?'active':''} onClick={()=>navigate(p)} key={p}>{p}</button>)}</div>
   {page==='Warehouse'?<div className="stats-grid warehouse-stats">
     <Stat title="Bags to process" value={awaiting.length} icon={<ShoppingBag size={19}/>} note="Select a bag or scan its label" onClick={()=>chooseBags('active')}/>
     <Stat title="Being sorted" value={donations.filter((b:Row)=>b.status==='sorting').length} icon={<Warehouse size={19}/>} note="Pick up where your team left off" color="amber" onClick={()=>chooseBags('sorting')}/>
@@ -240,6 +244,7 @@ export function App() {
   {filterItems.length===0?<Empty text="No items match these filters." action={()=>{setQuery('');setType('all');setStatus('active');setInventoryDonor('');setDateFrom('');setDateTo('');setSelectedLabels([]);}}/>:view==='grid'?<div className="item-grid">{filterItems.map((x:Row)=><article key={x.id} className="item-card"><div className={`item-image ${x.item_type==='book'?'book-image':''}`} onClick={()=>setSelected({kind:'item',id:x.id})}>{x.details.photos?.length?<img src={`/api/photos/${x.details.photos[0]}`} alt={x.title}/>:<div className="object-placeholder">{x.item_type==='book'?<><BookOpen size={59}/><span>{x.title}</span><small>{x.details.author}</small></>:x.category==='Mend'?<Wrench size={52}/>:x.category==='Clean'?<Sparkles size={52}/>:<Package size={52}/>}</div>}<label className="card-check" onClick={e=>e.stopPropagation()}><input aria-label={`Select ${x.reference} for labels`} type="checkbox" disabled={!itemRoutes.includes(x.category)} checked={selectedLabels.includes(x.id)&&itemRoutes.includes(x.category)} onChange={e=>toggleLabel(x.id,e.target.checked)}/></label>{x.listed_online&&<span className="online-tag"><i/>Listed online</span>}{x.details.photos?.length&&<span className="photo-count"><Camera size={12}/>{x.details.photos.length}</span>}</div><button className="item-card-body" onClick={()=>setSelected({kind:'item',id:x.id})}><div className="item-brand">{x.details.brand||x.item_type}<span>{x.reference.slice(-6)}</span></div><h3>{x.title}</h3><div className="item-meta"><span>{x.details.condition||x.details.destination||x.details.disposal_method||x.item_type}</span>{x.details.condition&&<span className="condition-dot"/>}<span>{x.details.condition?'condition':''}</span></div><div className="item-bottom"><span><MapPin size={13}/>{x.location}</span><ChevronRight size={16}/></div><div className="card-status"><Badge color={x.status==='available'?'green':x.status==='in_service'?'amber':x.status==='awaiting_sort'?'purple':'gray'}>{labels[x.status]}</Badge>{x.cause_id&&<Heart size={14} className="heart-outline"/>}</div></button></article>)}</div>:<div className="table-scroll"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Label</th><th scope="col" role="columnheader">Item</th><th scope="col" role="columnheader">Category</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Location</th><th scope="col" role="columnheader">Online</th></tr></thead><tbody role="rowgroup">{filterItems.map((x:Row)=><tr role="row" key={x.id}><td role="cell" data-label="Label"><input aria-label={`Select ${x.reference}`} type="checkbox" disabled={!itemRoutes.includes(x.category)} checked={selectedLabels.includes(x.id)&&itemRoutes.includes(x.category)} onChange={e=>toggleLabel(x.id,e.target.checked)}/></td><td role="cell" data-label="Item"><button className="text-button item-link" onClick={()=>setSelected({kind:'item',id:x.id})}>{x.title}<small>{x.reference}</small></button></td><td role="cell" data-label="Category">{routeLabel[x.category]||x.category}</td><td role="cell" data-label="Status"><Badge color={x.status==='available'?'green':'gray'}>{labels[x.status]}</Badge></td><td role="cell" data-label="Location">{x.location}</td><td role="cell" data-label="Online">{x.listed_online?'Listed':'—'}</td></tr>)}</tbody></table></div>}<div className="section-footer"><span>Showing {filterItems.length} items</span><span><Check size={13}/> Every item linked to its original donation</span></div></section><div className="tip-strip"><span><QrCode size={20}/><b>A quick scan. The whole story.</b> Scan a bag or item label to pick up where your team left off.</span><button className="text-button" onClick={()=>setModal('scan')}>Open scanner<ArrowRight size={15}/></button></div></>}
   {page==='Donations'&&<section className="panel"><div className="filter-bar"><div className="search-box"><Search size={17}/><input placeholder="Find a bag or donor…" aria-label="Search donations" value={query} onChange={e=>setQuery(e.target.value)}/></div><select value={status} onChange={e=>setStatus(e.target.value)} aria-label="Bag status"><option value="all">All stages</option>{['received','in_transit','sorting','processed'].map(s=><option key={s} value={s}>{labels[s]}</option>)}</select></div><div className="table-scroll"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Donation bag</th><th scope="col" role="columnheader">Donor</th><th scope="col" role="columnheader">Stage</th><th scope="col" role="columnheader">Items</th><th scope="col" role="columnheader">Received</th><th scope="col" role="columnheader">Print</th></tr></thead><tbody role="rowgroup">{donations.filter((b:Row)=>(status==='all'||b.status===status)&&`${b.reference} ${donorFor(b)?.name||'Anonymous'}`.toLowerCase().includes(query.toLowerCase())).sort((a:Row,b:Row)=>b.created_at.localeCompare(a.created_at)).map((b:Row)=><tr role="row" key={b.id}><td role="cell" data-label="Donation bag"><button className="text-button" onClick={()=>setSelected({kind:'donation',id:b.id})}>{b.reference}</button></td><td role="cell" data-label="Donor">{b.anonymous?'Anonymous donor':donorFor(b)?.name}</td><td role="cell" data-label="Stage"><Badge color={b.status==='sorting'?'amber':b.status==='processed'?'green':'blue'}>{labels[b.status]}</Badge></td><td role="cell" data-label="Items">{items.filter((x:Row)=>x.donation_id===b.id).length}</td><td role="cell" data-label="Received">{new Date(b.created_at).toLocaleDateString()}</td><td role="cell" data-label="Print"><button className="icon-button" aria-label={`Print ${b.reference}`} onClick={()=>print([b.id])}><Printer size={17}/></button></td></tr>)}</tbody></table></div></section>}
   {page==='Overview'&&<Overview items={items} donations={donations} donors={donors} customers={customers} causes={causes} sales={sales} categories={categories} navigate={navigate} openSoldItems={()=>{navigate('Inventory');setStatus('sold');}}/>}
+  {page==='Accounts'&&isAdmin&&<StaffAccounts busy={busy} run={run}/>}
   {page==='People'&&<section className="panel"><div className="inline-tabs"><button className={peopleTab==='donors'?'active':''} onClick={()=>setPeopleTab('donors')}>Donors <b>{donors.filter((x:Row)=>!x.archived).length}</b></button><button className={peopleTab==='customers'?'active':''} onClick={()=>setPeopleTab('customers')}>Customers <b>{customers.filter((x:Row)=>!x.archived).length}</b></button></div><div className="filter-bar"><div className="search-box"><Search size={17}/><input aria-label="Search people" placeholder="Search name or email…" value={query} onChange={e=>setQuery(e.target.value)}/></div></div><div className="table-scroll"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Name</th><th scope="col" role="columnheader">Email</th><th scope="col" role="columnheader">Phone</th>{peopleTab==='donors'?<><th scope="col" role="columnheader">Nationality</th><th scope="col" role="columnheader">Contact preference</th><th scope="col" role="columnheader">Favoured causes</th></>:<><th scope="col" role="columnheader">Contact preference</th><th scope="col" role="columnheader">Purchases</th><th scope="col" role="columnheader">Items purchased</th></>}<th scope="col" role="columnheader">Actions</th></tr></thead><tbody role="rowgroup">{data[peopleTab].filter((x:Row)=>!x.archived).filter((x:Row)=>`${x.name} ${x.email} ${x.phone}`.toLowerCase().includes(query.toLowerCase())).map((x:Row)=><tr role="row" key={x.id}><td role="cell" data-label="Name">{peopleTab==='donors'?<button className="text-button" onClick={()=>{setDonorId(x.id);setModal('donor');}}>{x.name}</button>:<b>{x.name}</b>}</td><td role="cell" data-label="Email">{x.email||'—'}</td><td role="cell" data-label="Phone">{x.phone||'—'}</td>{peopleTab==='donors'?<><td role="cell" data-label="Nationality">{x.nationality||'—'}</td><td role="cell" data-label="Contact preference"><Badge color={x.contact_preference==='none'?'gray':'green'}>{x.contact_preference==='none'?'No contact':x.contact_preference}</Badge></td><td role="cell" data-label="Favoured causes">{x.cause_ids.map(causeName).join(', ')||'—'}</td></>:<><td role="cell" data-label="Contact preference">{x.contact_preference==='email'?'Email':x.contact_preference==='phone'?'Phone':'No contact'}</td><td role="cell" data-label="Purchases">{sales.filter((s:Row)=>s.customer_id===x.id).length}</td><td role="cell" data-label="Items purchased">{sales.filter((s:Row)=>s.customer_id===x.id).map((s:Row)=>allItems.some((i:Row)=>i.id===s.item_id&&i.archived)?<span className="purchased" key={s.id}>{allItems.find((i:Row)=>i.id===s.item_id)?.title}</span>:<button className="text-button purchased" key={s.id} onClick={()=>setSelected({kind:'item',id:s.item_id})}>{allItems.find((i:Row)=>i.id===s.item_id)?.title}</button>)}</td></>}<td role="cell" data-label="Actions" className="people-actions"><button className="text-button" onClick={()=>setDirectory({collection:peopleTab as 'donors'|'customers',record:x})}>Edit</button><button className="text-button" onClick={()=>setDirectory({collection:peopleTab as 'donors'|'customers',record:x,remove:true})}>Remove</button></td></tr>)}</tbody></table></div><div className="section-footer">Anonymous donations do not create donor identity records. No contact is the default.</div></section>}
   {page==='Causes'&&<div className="causes-grid">{activeCauses.map((c:Row,i:number)=><section className="panel cause-card" key={c.id}><span className={`category-symbol ${categoryColors[i%5]}`}><Heart size={22}/></span><h2>{c.name}</h2><p>{c.description}</p><div><span><b>{items.filter((x:Row)=>x.cause_id===c.id).length}</b> linked items</span><span><b>{sales.filter((x:Row)=>x.cause_id===c.id).length}</b> sales</span></div><div><button className="text-button" onClick={()=>setDirectory({collection:'causes',record:c})}>Edit</button><button className="text-button" onClick={()=>setDirectory({collection:'causes',record:c,remove:true})}>Remove</button></div></section>)}</div>}
   {page==='Process guide'&&<ProcessGuide/>}
@@ -264,9 +269,9 @@ export function App() {
       link.click();
       window.setTimeout(()=>URL.revokeObjectURL(url),1000);
     }}><Download size={14}/>Shopify draft</button>}
-    <button className="button danger small-button item-delete-action" onClick={()=>setInventoryEdit({item,remove:true})}>Delete item</button>
+    {isAdmin&&<button className="button danger small-button item-delete-action" onClick={()=>setInventoryEdit({item,remove:true})}>Delete item</button>}
   </div>}</section>{item?.status==='sold'&&<section className="detail-section"><h3>Sale details</h3>{sales.filter((s:Row)=>s.item_id===item.id).map((s:Row)=><dl key={s.id}><dt>Amount</dt><dd>{formatAED(s.amount_minor)}</dd><dt>Sale location</dt><dd>{s.location||"Not recorded"}</dd><dt>Customer</dt><dd>{customers.find((c:Row)=>c.id===s.customer_id)?.name||'Walk-in / anonymous customer'}</dd><dt>Supporting</dt><dd>{causeName(s.cause_id)}</dd></dl>)}</section>}{bag&&<section className="detail-section"><h3>Items in this bag <span className="count">{items.filter((x:Row)=>x.donation_id===bag.id).length}</span></h3>{items.filter((x:Row)=>x.donation_id===bag.id).map((x:Row)=><button className="bag-item" key={x.id} onClick={()=>setSelected({kind:'item',id:x.id})}><span><b>{x.title}</b><small>{x.reference} · {routeLabel[x.category]||x.category}</small></span><ChevronRight size={16}/></button>)}{!items.some((x:Row)=>x.donation_id===bag.id)&&<p className="muted">No items sorted yet.</p>}</section>}<section className="detail-section"><h3>Journey & activity</h3><div className="timeline">{events.filter((e:Row)=>e.entity_id===(item||bag).id).sort((a:Row,b:Row)=>b.created_at.localeCompare(a.created_at)).map((e:Row)=><div key={e.id}><span className="timeline-dot"/><b>{e.message}</b><small>{e.actor} · {new Date(e.created_at).toLocaleString()}</small></div>)}</div></section></aside></div>}
-  {modal==='donor'&&<Modal title={donors.find((d:Row)=>d.id===donorId)?.name||'Donor record'} subtitle="Original bags, items and photos" close={()=>setModal('')} wide><div className="form-content">{donations.filter((b:Row)=>b.donor_id===donorId).map((b:Row)=><section className="detail-section" key={b.id}><h3><button className="text-button" onClick={()=>{setModal('');setSelected({kind:'donation',id:b.id});}}><QrCode size={16}/>{b.reference}<ChevronRight size={15}/></button></h3>{items.filter((i:Row)=>i.donation_id===b.id).map((i:Row)=><button key={i.id} className="donor-item" onClick={()=>{setModal('');setSelected({kind:'item',id:i.id});}}>{i.details.photos?.[0]?<img src={`/api/photos/${i.details.photos[0]}`} alt={i.title}/>:<Package size={25}/>}<span><b>{i.title}</b><small>{i.reference} · {routeLabel[i.category]||i.category} · {labels[i.status]}</small></span><span className="donor-photo-strip">{i.details.photos?.slice(1).map((photo:string)=><img key={photo} src={`/api/photos/${photo}`} alt="Additional item view"/>)}</span><ChevronRight size={16}/></button>)}{!items.some((i:Row)=>i.donation_id===b.id)&&<p className="muted">No items sorted yet.</p>}</section>)}</div></Modal>}
+  {isAdmin&&modal==='donor'&&<Modal title={donors.find((d:Row)=>d.id===donorId)?.name||'Donor record'} subtitle="Original bags, items and photos" close={()=>setModal('')} wide><div className="form-content">{donations.filter((b:Row)=>b.donor_id===donorId).map((b:Row)=><section className="detail-section" key={b.id}><h3><button className="text-button" onClick={()=>{setModal('');setSelected({kind:'donation',id:b.id});}}><QrCode size={16}/>{b.reference}<ChevronRight size={15}/></button></h3>{items.filter((i:Row)=>i.donation_id===b.id).map((i:Row)=><button key={i.id} className="donor-item" onClick={()=>{setModal('');setSelected({kind:'item',id:i.id});}}>{i.details.photos?.[0]?<img src={`/api/photos/${i.details.photos[0]}`} alt={i.title}/>:<Package size={25}/>}<span><b>{i.title}</b><small>{i.reference} · {routeLabel[i.category]||i.category} · {labels[i.status]}</small></span><span className="donor-photo-strip">{i.details.photos?.slice(1).map((photo:string)=><img key={photo} src={`/api/photos/${photo}`} alt="Additional item view"/>)}</span><ChevronRight size={16}/></button>)}{!items.some((i:Row)=>i.donation_id===b.id)&&<p className="muted">No items sorted yet.</p>}</section>)}</div></Modal>}
   {modal==='intake'&&<Intake terms={data.donation_terms} donors={donors.filter((d:Row)=>!d.archived)} busy={busy} close={()=>setModal('')} save={async(body:Row)=>{const r=await run(()=>api('/donations',body),'Donation received. Print and attach the bag label.');if(r){setModal('');setSelected({kind:'donation',id:r.id});setSingleLabel({id:r.id,kind:'bag'});}}}/>}
   {singleLabel&&<Modal title={singleLabelTitle} close={()=>setSingleLabel(null)} wide className="single-label-modal">
     <iframe className="bag-label-preview" title={singleLabelTitle+' label'} src={`/api/labels?ids=${encodeURIComponent(singleLabel.id)}${isAndroidApp()?'#native':''}`}/>
@@ -280,7 +285,7 @@ export function App() {
   {modal==='measure'&&bag&&<DonationMeasurements bag={bag} hasRecyclingBatches={items.some((i:Row)=>i.donation_id===bag.id&&i.category==='Dispose'&&i.details.piece_count)} close={()=>setModal('')} busy={busy} save={async(fields:Row)=>{if(await action(bag,'donations','measure',fields))setModal('');}}/>}
   {modal==='finish'&&bag&&<DonationMeasurements bag={bag} hasRecyclingBatches={items.some((i:Row)=>i.donation_id===bag.id&&i.category==='Dispose'&&i.details.piece_count)} finish close={()=>setModal('')} busy={busy} save={async(fields:Row)=>{if(await action(bag,'donations','finish',fields))setModal('');}}/>}
   {modal==='sale'&&item&&!data.shopify_pos_only&&<SaleForm item={item} customers={customers.filter((c:Row)=>!c.archived)} close={()=>setModal('')} busy={busy} save={async(body:Row)=>{const r=await run(()=>api(`/items/${item.id}/sale`,{...body,version:item.version}),'Sale recorded and item removed from available stock.');if(r)setModal('');}}/>}
-  {inventoryEdit&&<InventoryForm {...inventoryEdit} busy={busy} close={()=>setInventoryEdit(null)} save={async(fields:Row)=>{
+  {inventoryEdit&&(!inventoryEdit.remove||isAdmin)&&<InventoryForm {...inventoryEdit} busy={busy} close={()=>setInventoryEdit(null)} save={async(fields:Row)=>{
     const {item:target,remove}=inventoryEdit;
     const result=await run(()=>api(`/items/${target.id}`,{...fields,version:target.version},remove?'DELETE':'PATCH'),remove?'Item deleted from inventory.':'Item updated.');
     if(result){
@@ -293,7 +298,7 @@ export function App() {
   }}/>}
   {modal==='listing'&&item&&<SimpleForm title={item.listed_online?'Mark not listed':'Mark listed'} fields={[{name:'location',label:'Confirm stock location',required:!item.listed_online,options:dropoffLocations,value:item.location}]} close={()=>setModal('')} busy={busy} save={async(body:Row)=>{if(await action(item,'items','toggle_online',body))setModal('');}}/>}
   {modal==='move'&&item&&<SimpleForm title="Move item" fields={[{name:'location',label:'New storage location',required:true},{name:'notes',label:'Note (optional)'}]} close={()=>setModal('')} busy={busy} save={async(body:Row)=>{const r=await action(item,'items','move',body);if(r)setModal('');}}/>}
-  {directory&&<DirectoryForm {...directory} causes={causes} busy={busy} close={()=>setDirectory(null)} save={async(body:Row)=>{
+  {isAdmin&&directory&&<DirectoryForm {...directory} causes={causes} busy={busy} close={()=>setDirectory(null)} save={async(body:Row)=>{
     const path=`/${directory.collection}${directory.record?`/${directory.record.id}`:''}`;
     if(await run(()=>api(path,directory.remove?undefined:body,directory.remove?'DELETE':directory.record?'PUT':'POST'),directory.remove?'Record removed':'Record saved'))setDirectory(null);
   }}/>}
@@ -312,6 +317,76 @@ function BagPicker({data,stage,close,scanBag,openBag}:Row){
  return <Modal title="Choose a donation bag" subtitle="Match the label on the physical bag, then scan to begin." close={close} wide><div className="form-content"><div className="filter-bar bag-picker-filters"><div className="search-box"><Search size={17}/><input placeholder="Bag reference or donor name" aria-label="Find a donation bag" value={query} onChange={e=>setQuery(e.target.value)}/></div><select aria-label="Bag stage" value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">To process</option><option value="received">At shop</option><option value="in_transit">On the way</option><option value="sorting">Being sorted</option><option value="processed">Completed</option><option value="all">All bags</option></select></div><div className="bag-picker-list">{bags.map((b:Row)=><article className="bag-picker-card" key={b.id}><span className="queue-icon"><ShoppingBag size={22}/></span><div><b>{b.reference}</b><small>{data.donors.find((d:Row)=>d.id===b.donor_id)?.name||'Anonymous donor'} · {data.items.filter((i:Row)=>i.donation_id===b.id).length} items</small><Badge color={b.status==='sorting'?'amber':'blue'}>{labels[b.status]}</Badge></div><div className="bag-picker-actions"><button className="button primary" onClick={()=>scanBag(b.id)}><ScanLine size={16}/>Scan this bag</button><button className="text-button" onClick={()=>openBag(b.id)}>Open manually<ChevronRight size={13}/></button></div></article>)}</div>{!bags.length&&<p className="muted">No bags at this stage. Choose another stage or scan a bag label.</p>}</div></Modal>;
 }
 function Empty({text,action}:Row){return <div className="empty"><Box size={32}/><p>{text}</p><button className="button secondary" onClick={action}>Clear filters</button></div>;}
+type StaffAccount = {id:string; email:string; name:string; role:'user'|'admin'};
+type StaffAccountForm = {action:'create'} | {action:'edit'|'reset'; account:StaffAccount};
+
+function StaffAccounts({busy,run}: {busy:boolean; run:(action:()=>Promise<any>, message?:string)=>Promise<any>}) {
+ const [accounts,setAccounts]=useState<StaffAccount[]>([]);
+ const [loadError,setLoadError]=useState('');
+ const [loading,setLoading]=useState(true);
+ const [form,setForm]=useState<StaffAccountForm|null>(null);
+ useEffect(()=>{
+   const controller=new AbortController();
+   api('/staff',undefined,undefined,controller.signal)
+     .then(setAccounts)
+     .catch(error=>{if(!controller.signal.aborted)setLoadError(error.message);})
+     .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+   return ()=>controller.abort();
+ },[]);
+ const creating=form?.action==='create';
+ const editing=form?.action==='edit';
+ const target=form&&'account' in form?form.account:null;
+ return <section className="panel">
+   <div className="section-toolbar">
+     <h2>Accounts</h2>
+     <button className="button primary" disabled={busy||loading} onClick={()=>setForm({action:'create'})}><Plus size={17}/>Create account</button>
+   </div>
+   {loading&&<p className="section-footer">Loading accounts…</p>}
+   {loadError&&<p className="form-error" role="alert">{loadError}</p>}
+   <div className="table-scroll"><table>
+     <thead><tr><th scope="col">Name</th><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>
+     <tbody>{accounts.map(account=><tr key={account.id}>
+       <td data-label="Name">{account.name}</td><td data-label="Username">{account.email}</td>
+       <td data-label="Role">{account.role==='admin'?'Admin':'User'}</td>
+       <td data-label="Actions" className="people-actions">
+         <button className="text-button" disabled={busy} onClick={()=>setForm({action:'edit',account})}>Edit account</button>
+         <button className="text-button" disabled={busy} onClick={()=>setForm({action:'reset',account})}>Reset password</button>
+       </td>
+     </tr>)}</tbody>
+   </table></div>
+   {form&&<Modal title={creating?'Create account':editing?'Edit account':'Reset password'} subtitle={target?.email} close={()=>setForm(null)}>
+     <form onSubmit={async event=>{
+       event.preventDefault();
+       const fields=Object.fromEntries(new FormData(event.currentTarget));
+       const result=await run(
+         ()=>form.action==='create'?api('/staff',fields):api(`/staff/${form.account.id}${editing?'':'/password'}`,fields,'PUT'),
+         creating?'Account created.':editing?'Account updated.':'Password reset. Existing sessions were signed out.',
+       );
+       if(!result)return;
+       if(creating||editing)setAccounts(rows=>[...rows.filter(account=>account.id!==result.id),result]
+         .sort((a,b)=>a.email.localeCompare(b.email)));
+       if(!result.signed_out)setForm(null);
+     }}>
+       <div className="form-content">
+         {(creating||editing)&&<>
+           <Field label="Display name"><input name="name" required maxLength={120} defaultValue={target?.name}/></Field>
+           <Field label="Username"><input name="username" required minLength={2} maxLength={120} autoCapitalize="none" autoComplete="off" defaultValue={target?.email}/></Field>
+         </>}
+         {creating&&<Field label="Role"><select name="role"><option value="user">User</option><option value="admin">Admin</option></select></Field>}
+         {!editing&&<Field label={creating?'Password (at least 12 characters)':'New password (at least 12 characters)'}>
+           <input name="password" type="password" required minLength={12} maxLength={256} autoComplete="new-password"/>
+         </Field>}
+         {form.action==='reset'&&<p>Resetting this password signs the account out on all devices.</p>}
+       </div>
+       <div className="form-footer">
+         <button type="button" className="button secondary" onClick={()=>setForm(null)}>Cancel</button>
+         <button className="button primary" disabled={busy}>{creating?'Create account':editing?'Save changes':'Reset password'}</button>
+       </div>
+     </form>
+   </Modal>}
+ </section>;
+}
+
 function Intake({terms,donors,busy,close,save}:Row){
  const [anonymous,setAnonymous]=useState(false),[contact,setContact]=useState('none');
  const [existingDonor,setExistingDonor]=useState('');

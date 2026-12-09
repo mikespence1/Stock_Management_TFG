@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import io
 import os
+import re
 import secrets
 import uuid
 from threading import BoundedSemaphore
@@ -22,7 +23,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, EmailStr, Field, model_validator
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, create_engine, event, inspect, select, text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, create_engine, delete, event, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 from .privacy import migrate_private_records
@@ -174,6 +176,7 @@ class Staff(Base):
     name: Mapped[str] = mapped_column(String)
     title: Mapped[str] = mapped_column(String, default='', server_default='')
     password: Mapped[str] = mapped_column(String)
+    role: Mapped[str] = mapped_column(String, default='user', server_default='user')
 
 class LoginSession(Base):
     __tablename__ = 'sessions'
@@ -217,6 +220,16 @@ def authenticated_session(request: Request, db: Session):
 
 def staff_user(request: Request, db: Session = Depends(get_db)):
     return db.get(Staff, authenticated_session(request, db).staff_id)
+
+
+def admin_user(staff: Staff = Depends(staff_user)):
+    if staff.role != 'admin':
+        raise HTTPException(403, 'Administrator access required.')
+    return staff
+
+
+def staff_details(staff: Staff):
+    return {'id': staff.id, 'name': staff.name, 'email': staff.email, 'title': staff.title, 'role': staff.role}
 
 
 def set_session_cookie(response: Response, token: str):
@@ -426,10 +439,15 @@ def check_version(row, version):
     if row.version != version:
         raise HTTPException(409, 'This record has changed. Refresh before continuing.')
 
+def configured_cause_id(db):
+    cause_id = os.getenv('ACTIVE_CAUSE_ID', '').strip()
+    cause = db.get(Cause, cause_id) if cause_id else None
+    return cause.id if cause and not cause.archived else ''
+
+
 def apply_item(db, item, data):
-    active_cause_id = os.getenv('ACTIVE_CAUSE_ID', '').strip()
-    if data.category == 'Re-sale' and active_cause_id:
-        data.cause_id = active_cause_id
+    if data.category == 'Re-sale':
+        data.cause_id = configured_cause_id(db) or data.cause_id
     if data.cause_id:
         cause = require(db, Cause, data.cause_id)
         if cause.archived and item.cause_id != cause.id:
@@ -474,7 +492,7 @@ async def lifespan(app):
     # Additive migration for early prototype installs; no existing data is removed.
     schema = engine.get_execution_options().get('schema_translate_map', {}).get(None)
     additions = {
-        'staff': {'title': "VARCHAR NOT NULL DEFAULT ''"},
+        'staff': {'title': "VARCHAR NOT NULL DEFAULT ''", 'role': "VARCHAR NOT NULL DEFAULT 'user'"},
         'causes': {'archived': 'BOOLEAN NOT NULL DEFAULT FALSE'},
         'donors': {'archived': 'BOOLEAN NOT NULL DEFAULT FALSE'},
         'customers': {
@@ -551,6 +569,64 @@ class LoginInput(BaseModel):
     email: str
     password: str
 
+class StaffPasswordInput(BaseModel):
+    password: str = Field(min_length=12, max_length=256, pattern=r'\S')
+
+
+class StaffIdentityInput(BaseModel):
+    username: str = Field(min_length=2, max_length=120)
+    name: str = Field(min_length=1, max_length=120)
+
+    def normalized_identity(self):
+        username, name = self.username.strip().lower(), self.name.strip()
+        if not name or not re.fullmatch(r'[a-z0-9][a-z0-9._+@-]{1,119}', username):
+            raise HTTPException(422, 'Enter a display name and a username using letters, numbers, dots, underscores, +, @, or hyphens.')
+        return username, name
+
+
+class StaffAccountInput(StaffIdentityInput, StaffPasswordInput):
+    role: Literal['user', 'admin'] = 'user'
+
+
+def save_staff_account(db, account):
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, 'This username is already in use.')
+    return staff_details(account)
+
+
+@app.get('/api/staff')
+def list_staff(admin=Depends(admin_user), db: Session = Depends(get_db)):
+    return [staff_details(account) for account in db.scalars(select(Staff).order_by(Staff.email))]
+
+
+@app.post('/api/staff', status_code=201)
+def create_staff(data: StaffAccountInput, admin=Depends(admin_user), db: Session = Depends(get_db)):
+    username, name = data.normalized_identity()
+    account = Staff(email=username, name=name, role=data.role, password=password_hash(data.password))
+    db.add(account)
+    return save_staff_account(db, account)
+
+
+@app.put('/api/staff/{key}')
+def edit_staff(data: StaffIdentityInput, key: str, admin=Depends(admin_user), db: Session = Depends(get_db)):
+    account = require(db, Staff, key)
+    account.email, account.name = data.normalized_identity()
+    return save_staff_account(db, account)
+
+
+@app.put('/api/staff/{key}/password')
+def reset_staff_password(key: str, data: StaffPasswordInput, admin=Depends(admin_user), db: Session = Depends(get_db)):
+    account = db.scalar(select(Staff).where(Staff.id == key).with_for_update())
+    if account is None:
+        raise HTTPException(404, 'Account not found.')
+    account.password = password_hash(data.password)
+    db.execute(delete(LoginSession).where(LoginSession.staff_id == key))
+    db.commit()
+    return {'ok': True, 'signed_out': key == admin.id}
+
 login_attempts = {}
 
 @app.post('/api/login')
@@ -559,7 +635,7 @@ def login(data: LoginInput, request: Request, response: Response, db: Session = 
     attempts = [t for t in login_attempts.get(key, []) if t > now() - timedelta(minutes=10)]
     if len(attempts) >= 20:
         raise HTTPException(429, 'Too many attempts. Try again in ten minutes.')
-    staff = db.scalar(select(Staff).where(Staff.email == data.email.strip().lower()))
+    staff = db.scalar(select(Staff).where(Staff.email == data.email.strip().lower()).with_for_update())
     if not staff or not hmac.compare_digest(staff.password, password_hash(data.password, staff.password.split('$')[0])):
         login_attempts[key] = attempts + [now()]
         raise HTTPException(401, 'Username or password is incorrect.')
@@ -569,7 +645,7 @@ def login(data: LoginInput, request: Request, response: Response, db: Session = 
     db.add(LoginSession(token_hash=hashlib.sha256(token.encode()).hexdigest(), staff_id=staff.id, expires_at=expires_at))
     db.commit()
     set_session_cookie(response, token)
-    return {'name': staff.name, 'email': staff.email, 'title': staff.title}
+    return staff_details(staff)
 
 @app.post('/api/session/refresh')
 def refresh_session(request: Request, response: Response, db: Session = Depends(get_db)):
@@ -610,11 +686,16 @@ def sign_in_config():
 @app.get('/api/bootstrap')
 def bootstrap(staff=Depends(staff_user), db: Session = Depends(get_db)):
     result = {key: [obj(r) for r in db.scalars(select(model)).all()] for key, model in [('donors', Donor), ('customers', Customer), ('donations', Donation), ('items', Item), ('causes', Cause), ('sales', Sale), ('events', Event)]}
-    result['staff'] = {'name': staff.name, 'email': staff.email, 'title': staff.title}
+    result['staff'] = staff_details(staff)
+    if staff.role != 'admin':
+        for collection, fields in [('donors', ('id', 'name', 'email', 'contact_preference', 'archived')),
+                                   ('customers', ('id', 'name', 'archived')),
+                                   ('causes', ('id', 'name', 'archived'))]:
+            result[collection] = [{field: row[field] for field in fields} for row in result[collection]]
     result['database'] = engine.dialect.name
     result['public_base_url'] = os.getenv('PUBLIC_BASE_URL', 'http://localhost:8000')
     result['donation_terms'] = donation_terms_config()
-    result['active_cause_id'] = os.getenv('ACTIVE_CAUSE_ID', '').strip()
+    result['active_cause_id'] = configured_cause_id(db)
     result['shopify_pos_only'] = shopify_pos_only()
     photo_provider = photo_ai.settings() if pii_engine is not None else None
     result['photo_ai_available'] = photo_provider is not None
@@ -774,7 +855,7 @@ def edit_inventory_item(key: str, data: InventoryEdit, staff=Depends(staff_user)
 
 
 @app.delete('/api/items/{key}')
-def delete_inventory_item(key: str, data: InventoryDelete, staff=Depends(staff_user), db: Session = Depends(get_db)):
+def delete_inventory_item(key: str, data: InventoryDelete, staff=Depends(admin_user), db: Session = Depends(get_db)):
     item = require_active_item(db, key)
     check_version(item, data.version)
     item.archived = True
@@ -856,7 +937,7 @@ def sell(key: str, data: SaleInput, staff=Depends(staff_user), db: Session = Dep
 
 @app.post('/api/donors', status_code=201)
 @app.put('/api/donors/{key}')
-def save_donor(data: DonorInput, staff=Depends(staff_user), db: Session = Depends(get_db), key: str | None = None):
+def save_donor(data: DonorInput, staff=Depends(admin_user), db: Session = Depends(get_db), key: str | None = None):
     for cause_id in data.cause_ids:
         require(db, Cause, cause_id)
     row = require(db, Donor, key) if key else Donor()
@@ -870,7 +951,7 @@ def save_donor(data: DonorInput, staff=Depends(staff_user), db: Session = Depend
 
 @app.post('/api/customers', status_code=201)
 @app.put('/api/customers/{key}')
-def save_customer(data: CustomerInput, staff=Depends(staff_user), db: Session = Depends(get_db), key: str | None = None):
+def save_customer(data: CustomerInput, staff=Depends(admin_user), db: Session = Depends(get_db), key: str | None = None):
     if not data.name.strip():
         raise HTTPException(422, 'Enter the customer name.')
     row = require(db, Customer, key) if key else Customer()
@@ -883,7 +964,7 @@ def save_customer(data: CustomerInput, staff=Depends(staff_user), db: Session = 
 
 @app.post('/api/causes', status_code=201)
 @app.put('/api/causes/{key}')
-def save_cause(data: CauseInput, staff=Depends(staff_user), db: Session = Depends(get_db), key: str | None = None):
+def save_cause(data: CauseInput, staff=Depends(admin_user), db: Session = Depends(get_db), key: str | None = None):
     if not data.name.strip():
         raise HTTPException(422, 'Enter the cause name.')
     row = require(db, Cause, key) if key else Cause()
@@ -895,7 +976,7 @@ def save_cause(data: CauseInput, staff=Depends(staff_user), db: Session = Depend
 
 @app.delete('/api/{collection}/{key}')
 def archive_directory_record(collection: Literal['donors', 'customers', 'causes'], key: str,
-                             staff=Depends(staff_user), db: Session = Depends(get_db)):
+                             staff=Depends(admin_user), db: Session = Depends(get_db)):
     model = {'donors': Donor, 'customers': Customer, 'causes': Cause}[collection]
     row = require(db, model, key)
     row.archived = True

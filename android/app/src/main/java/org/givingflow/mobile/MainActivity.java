@@ -3,7 +3,6 @@ package org.givingflow.mobile;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -16,7 +15,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
-import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -40,7 +38,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import androidx.core.content.FileProvider;
 import androidx.exifinterface.media.ExifInterface;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
@@ -198,8 +195,8 @@ public class MainActivity extends Activity {
         try{
             File directory=new File(getCacheDir(),"camera");if(!directory.exists()&&!directory.mkdirs())throw new Exception();
             photoFile=File.createTempFile("item-",".jpg",directory);
-            Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",photoFile);
-            Intent camera=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);camera.putExtra(MediaStore.EXTRA_OUTPUT,uri);camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION);camera.setClipData(ClipData.newRawUri("Item photo",uri));
+            Intent camera=new Intent(this,ItemCameraActivity.class);
+            camera.putExtra(ItemCameraActivity.OUTPUT_PATH,photoFile.getAbsolutePath());
             startActivityForResult(camera,PHOTO_REQUEST);
         }catch(Exception error){failOperation("No camera app is available, or the camera could not open.");}
     }
@@ -228,6 +225,10 @@ public class MainActivity extends Activity {
         }
         if(requestCode==FILE_REQUEST){if(fileCallback!=null){fileCallback.onReceiveValue(resultCode==RESULT_OK&&result!=null?new Uri[]{result.getData()}:null);fileCallback=null;}return;}
         if(requestCode==PHOTO_REQUEST){
+            if(result!=null&&result.hasExtra(ItemCameraActivity.ERROR)){
+                failOperation(result.getStringExtra(ItemCameraActivity.ERROR));
+                return;
+            }
             if(resultCode!=RESULT_OK||photoFile==null){failOperation("cancelled");return;}
             final File captured=photoFile;final String id=photoRequestId;photoFile=null;
             worker.execute(()->{

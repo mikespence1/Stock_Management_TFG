@@ -22,11 +22,20 @@ docker compose up -d --build
 
 If `.env` already exists, keep it instead of overwriting your settings.
 
+The web workspace and Android app send photo categorization to the same Qwen service. On Windows, use Docker Desktop with its WSL 2 backend and run `scripts/Enable-LocalPhotoAI.ps1` to provision Qwen. The script checks for NVIDIA GPU access and saves the Compose settings so subsequent `docker compose up` commands start Qwen with GPU access when available.
+
 - App: **http://localhost:8000**
 - API documentation: **http://localhost:8000/docs**
 - Health / database connection: **http://localhost:8000/api/health**
 - Demo email: **staff@givingflow.local**
 - Demo password: **GivingFlow123!**
+
+### Staff roles
+
+- **User** opens on Donations and can work in Donations, Warehouse, and Inventory. Inventory deletion and directory management require an Admin account.
+- **Admin** can access every page, manage donors and customers in People, manage Causes, and delete inventory items. Open Accounts to create accounts, edit display names and sign-in usernames, or reset passwords. Password resets sign the affected account out on all devices.
+
+Existing accounts without an assigned role become Users on upgrade. To create the first Admin on a new server, run `docker compose exec app python -m backend.manage_staff ensure` after starting the app. Both roles use the same sign-in screen on the web and Android.
 
 The first startup creates tables and fictional sample records. Repeated startup preserves existing records. Operational records and photos use the `postgres_data` volume. Donor and customer records, signatures, and intake notes use the separate `pii_data` volume. A separate uploads volume retains legacy files. `docker compose stop` stops the app without removing them. Do not use `docker compose down -v` unless you intend to erase the data.
 
