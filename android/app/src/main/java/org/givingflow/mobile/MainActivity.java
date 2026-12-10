@@ -288,7 +288,23 @@ public class MainActivity extends Activity {
         });
         printWeb.loadUrl(server+"/api/labels?paper=index-card&ids="+Uri.encode(ids));
     }
-    @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else new AlertDialog.Builder(this).setMessage("Close Thrift for Good?").setNegativeButton("Stay",null).setPositiveButton("Close",(d,w)->finish()).show();}
+    @Override public void onBackPressed() {
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setMessage("Close Thrift for Good?")
+            .setNegativeButton("Stay", null)
+            .setPositiveButton("Close", (d, w) -> finish())
+            .show();
+        for (int action : new int[] {AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE}) {
+            Button button = dialog.getButton(action);
+            button.setTextSize(10.5f);
+            button.setMinimumWidth(dp(48));
+            button.setMinimumHeight(dp(36));
+        }
+    }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("photoRequestId",photoRequestId);out.putString("qrRequestId",qrRequestId);out.putString("pendingJson",pendingJson);if(photoFile!=null)out.putString("photoPath",photoFile.getPath());}
     @Override protected void onDestroy(){if(web!=null)web.destroy();if(printWeb!=null)printWeb.destroy();worker.shutdown();super.onDestroy();}
 }

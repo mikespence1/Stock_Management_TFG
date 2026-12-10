@@ -1,0 +1,113 @@
+/* Reserve the enlarged treatment for the main actions at the top of each section. */
+.page-heading .heading-actions > .button,
+.section-primary-action {
+    zoom: 1.5;
+}
+
+[role="dialog"] :is(button, .button) {
+    zoom: 0.75;
+}
+
+button,
+.button,
+[data-mobile-layout] .mobile-nav button,
+[data-mobile-layout] .mobile-guide-link {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.text-button {
+    min-height: 30px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    background: var(--brand-tint);
+}
+
+.text-button:hover:not(:disabled) {
+    background: var(--brand-mint);
+}
+
+:is(button, .button) > svg {
+    flex-shrink: 0;
+}
+
+.sidebar {
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.sidebar > * {
+    flex-shrink: 0;
+}
+
+.page-heading,
+.heading-actions,
+.form-footer,
+.inline-tabs,
+.choice-buttons,
+.route-choices,
+.item-file-actions,
+.tip-strip,
+.bag-workspace,
+.bag-picker-card,
+.camera-tools {
+    flex-wrap: wrap;
+}
+
+.heading-actions {
+    flex-shrink: 1;
+}
+
+.category-tabs {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.category-tabs > button {
+    flex: 1 1 auto;
+}
+
+.route-choices > button {
+    flex: 1 1 92px;
+}
+
+.item-file-actions > .button {
+    flex: 1 1 auto;
+}
+
+.item-file-actions > .item-delete-action:only-child {
+    flex-grow: 0;
+}
+
+.single-label-modal > .bag-label-preview {
+    min-height: min(240px, 50dvh);
+}
+
+.topbar {
+    height: auto;
+    min-height: 68px;
+    padding-block: 8px;
+}
+
+[data-mobile-layout] .topbar-right {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 850px) {
+    .sidebar .guide-link { font-size: 0; }
+}
+
+@media (max-width: 600px) {
+    .topbar { min-height: 54px; }
+    .mobile-nav { flex-wrap: wrap; }
+    .mobile-nav button { flex: 1 1 90px; }
+    .form-footer > .button { flex: 1 1 auto; }
+    .bag-picker-actions { padding-inline-start: 0; }
+}
+
+@media (max-height: 500px) {
+    .modal > header { position: static; }
+}

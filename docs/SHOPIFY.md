@@ -11,7 +11,7 @@ The inventory app exports a Shopify draft for each available resale item. Use th
 ## Load one item
 
 1. In the Thrift for Good app, go to **Inventory** and open the item by name or reference. Confirm it is an **Available** resale item and the physical unit is in stock.
-2. Click **Shopify draft** and open the downloaded JSON file for reference. Open the item photo thumbnails and save the images from your browser. The JSON contains private photo filenames, so save the actual images separately.
+2. Check the item’s photos and description. For new stock, follow the [staff photo upload and AI walkthrough](WORKFLOW.md#generate-a-product-description-with-ai) while sorting. Click **Shopify draft** and open the downloaded JSON for reference. Open the item photo thumbnails and save the images from your browser. The JSON contains private photo filenames, so save the actual images separately.
 3. Search Shopify **Products** for the full item SKU. Open the matching product if it already exists, or select **Add product** to create it.
 4. Enter the title and a customer-facing description with condition, visible wear, and relevant details such as size, materials, or author. Add the brand as **Vendor** where applicable, choose a product type, and upload the photos in **Media**.
 5. Enter the full `ITM-…` reference as the **SKU**. Confirm the store prices are in AED. Divide `asking_price_minor` by 100 to convert fils to dirhams. For example, `4500` is AED 45.00. If the draft has no price, use the approved selling price.
@@ -49,4 +49,8 @@ The inventory app exports a Shopify draft for each available resale item. Use th
 
 [Shopify product CSV import](https://help.shopify.com/en/manual/products/import-export/import-products) · [Shopify inventory CSV import](https://help.shopify.com/en/manual/inventory-and-locations/setup/inventory-csv)
 
-When an item sells, use its SKU to reconcile the two systems. If it sells outside Shopify, update Shopify availability promptly. If it sells in Shopify, update the corresponding inventory record through your team's sales process.
+## Change a live listing and reconcile a sale
+
+- To revise the product description, images, price or channel availability, find the product by its full item reference in the SKU field under **Products**. Edit the existing product, save, and verify the change on the storefront.
+- When a listing goes live or is taken down, open the item in Thrift for Good and choose **Online listing → Change**. Confirm its stock location and save. The Thrift for Good record tracks listing status. Shopify controls storefront availability.
+- For a manual sale, follow **Inventory → Record sale** in the [staff workflow](WORKFLOW.md#record-a-sale). If the item was also listed in Shopify, update Shopify availability promptly so the same unit cannot be purchased again. If your deployment uses Shopify POS, use that checkout workflow and reconcile by SKU.

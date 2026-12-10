@@ -5,3 +5,24 @@
 
 .donation-terms { max-height: 13rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem; }
 .pricing-fields { min-width: 0; display: grid; gap: .75rem; padding: .75rem; }
+.description-input {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    resize: none;
+}
+
+.retail-matches {
+    display: grid;
+    gap: 12px;
+    padding-inline-start: 20px;
+}
+
+.retail-matches a {
+    overflow-wrap: anywhere;
+}
+
+.suggested-label-value {
+    margin-block: 1em;
+}

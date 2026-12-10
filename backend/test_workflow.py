@@ -2,7 +2,9 @@
 import io
 import os
 import uuid
+from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -182,6 +184,53 @@ def test_reserved_product_label_can_only_be_claimed_once(client, monkeypatch):
     assert client.get(f'/api/items/{label_id}/shopify-export').json()['asking_price_minor'] == 4000
     assert client.get('/api/resolve', params={'code': label_id}).json() == {'kind': 'item', 'id': label_id}
     assert client.post('/api/items', json=payload).status_code == 409
+
+
+def test_retail_lookup_returns_sourced_aed_offers_and_saves_verified_rrp(client, monkeypatch, tmp_path):
+    key = tmp_path / 'serpapi.key'
+    monkeypatch.setenv('RETAIL_LOOKUP_KEY_FILE', str(key))
+    assert not bootstrap(client)['retail_lookup_available']
+    assert client.post('/api/retail-lookup', json={'query': 'J40 jeans'}).status_code == 503
+    key.write_text('test-key', encoding='utf-8')
+    assert bootstrap(client)['retail_lookup_available']
+    source = 'https://retailer.example/j40'
+
+    def provider(request):
+        assert request.url.host == 'serpapi.com'
+        assert dict(request.url.params) == {
+            'q': 'J40 jeans', 'gl': 'ae', 'hl': 'en', 'engine': 'google_shopping', 'api_key': 'test-key',
+        }
+        return httpx.Response(200, json={'shopping_results': [
+            {'title': 'J40 jeans', 'source': 'Retailer', 'link': source, 'price': 'AED 250',
+             'extracted_price': 250, 'old_price': 'AED 350.50', 'extracted_old_price': 350.5},
+            {'title': 'J40 jeans', 'link': 'https://retailer.example/us', 'price': '$50', 'extracted_price': 50},
+            {'title': 'Used J40 jeans', 'link': 'https://retailer.example/used', 'price': 'AED 80', 'extracted_price': 80},
+            {'title': 'J40 jeans', 'link': 'javascript:alert(1)', 'price': 'AED 400', 'extracted_price': 400},
+        ]})
+
+    def provider_client(**kwargs):
+        return httpx.Client(transport=httpx.MockTransport(provider), **kwargs)
+
+    monkeypatch.setattr(module.retail_lookup, 'httpx', SimpleNamespace(Client=provider_client, Timeout=httpx.Timeout))
+    lookup = client.post('/api/retail-lookup', json={'query': '  J40   jeans  '})
+    assert lookup.status_code == 200
+    assert lookup.json()['matches'] == [
+        {'title': 'J40 jeans', 'retailer': 'Retailer', 'url': source, 'amount_fils': 35050, 'previous_price': True},
+    ]
+
+    bag = sorting_bag(client)
+    item = create_item(client, bag, 'Re-sale', item_type='ornament', title='Test ornament',
+                       condition='excellent', location='DIP', cause_id=bootstrap(client)['causes'][0]['id'],
+                       asking_price_minor=7010, original_retail_fils=35050,
+                       retail_source_url=source, retail_price_basis='exact', resale_rrp_percent=20, luxury=True)
+    assert item.status_code == 201, item.text
+    saved = next(row for row in bootstrap(client)['items'] if row['id'] == item.json()['id'])['details']
+    assert saved['retail_source_url'] == source
+    assert saved['original_retail_fils'] == 35050
+    assert saved['retail_price_basis'] == 'exact'
+    assert saved['resale_rrp_percent'] == 20
+    assert saved['luxury'] is True
+    assert saved['asking_price_minor'] == 7010
 
 
 def test_recycling_batch_records_count_and_weight_during_sorting(client):

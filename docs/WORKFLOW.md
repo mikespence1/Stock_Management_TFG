@@ -1,5 +1,7 @@
 # Staff workflow and QR labels
 
+For day-to-day work in Donations, Warehouse and Inventory, watch the [User walkthrough](../artifacts/Thrift-for-Good-User-Walkthrough.mp4). For features unique to the Admin role, watch the [Admin walkthrough](../artifacts/Thrift-for-Good-Admin-Walkthrough.mp4).
+
 ## The two-label rule
 
 **Bag QR:** identifies the intake donation. Attach this before dispatching the bag.
@@ -57,7 +59,35 @@ The selected bag and original donor stay visible above the item collection. The 
 
 Use **Take photos** in the item form. Allow camera access, frame the item and tap the shutter. Each shot saves automatically to PostgreSQL; keep the camera open for the next angle. Three shots complete clothing resale photography. Remove a thumbnail to retake it before saving the item.
 
-The live camera requires HTTPS on tablets and iPads. **Device camera** requests the native rear camera on supported devices and saves the returned picture automatically. **Library** remains available separately. Photos are attached to the original bag immediately and to the item on Save. In **People → Donors**, tap a donor to view their bags and item photos. Anonymous bags remain unlinked to an identity.
+The live camera requires HTTPS on tablets and iPads. **Device camera** requests the rear camera on supported mobile browsers. In the Android app, **Take photos** opens the native camera. To upload existing images on web or Android, use **Library**. Choose one JPEG, PNG or WebP at a time, wait for its thumbnail and **Saved to this bag**, then repeat. For clothing, capture the front, back and care label when visible. Photos attach to the original bag immediately and to the item on Save. Admins can open **People → Donors** to see a donor’s bags and item photos.
+
+### Generate a product description with AI
+
+The **Generate the item description with AI** chapter in the [User walkthrough](../artifacts/Thrift-for-Good-User-Walkthrough.mp4) shows the full process with a cotton-polyester T-shirt. The next chapter shows standard pricing, **Luxury item**, and the manual asking-price override.
+
+1. In **Warehouse**, open a bag that’s being sorted and choose **Sort an item → Re-sale**. Add the product photos and check the thumbnails.
+2. Confirm the photo check once the thumbnails show only the item and its labels. With local AI enabled, checking three saved photos starts analysis automatically. Use **Generate Item Description** to retry or analyze fewer photos. AI pre-fills readable colour, brand, clothing type and care-label material details. Clothing resale still needs three photos before saving.
+3. Read the generated title and description. A readable blend appears with each fibre and percentage, for example **Material composition: 60% Cotton, 40% Polyester**. Check those figures against the care label. If retail lookup is enabled, select **Search for RRP** and check the exact model and retailer price before choosing **Use as verified RRP**. Select **Apply item details** to copy the draft and selected price to the form.
+4. In **Resale pricing**, the suggested asking price is RRP divided by 7, rounded up to an AED 10 increment. Check **Luxury Item?** in the pricing section to divide by 5 instead. An RRP of AED 365 suggests AED 60, or AED 80 for a luxury item. You can edit the asking price before saving. [Retail lookup setup](CLIENT-ROLLOUT.md#enable-uae-retail-price-lookup)
+5. Complete the required fields, save the item, and open it in **Inventory** to check the description, photos and retail reference.
+
+If the AI button is missing, ask an admin to check the server’s [AI setup](CLIENT-ROLLOUT.md). Staff can still fill in the item details and save it manually.
+
+### Change the online listing status
+
+Admins can open **Edit item** from the inventory record to revise the item name, location or asking price. Select **Save changes** and check the updated record. To change whether the app records the item as listed, use the separate listing control:
+
+1. Open an **Available** resale item in **Inventory** and choose **Online listing → Change**.
+2. In **Mark listed** or **Mark not listed**, confirm the stock location and select **Save**. Check the new status in the item details.
+3. To change a Shopify listing, find the product by its full item reference in the SKU field and update it there. [Shopify admin guide](SHOPIFY.md)
+
+### Record a sale
+
+1. Open the available resale item from **Inventory** or scan its item QR. Confirm the reference and choose **Record sale**.
+2. Enter the actual **Sale price (AED)** and select the **Sale location**. Choose a customer if appropriate or leave **Walk-in / anonymous customer** selected.
+3. Select **Confirm sale**, then open **Inventory → Sold items** to verify the **Sold** status and activity history. The item leaves the **Active items** view and its online listing status in Thrift for Good resets to **Not listed**.
+
+If your deployment uses Shopify POS for all sales, record the transaction in Shopify POS. The app hides **Record sale** in that configuration. [Shopify sales setup](CLIENT-ROLLOUT.md)
 
 ```mermaid
 flowchart LR

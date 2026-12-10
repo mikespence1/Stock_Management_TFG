@@ -22,13 +22,13 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, create_engine, delete, event, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 from .privacy import migrate_private_records
-from . import photo_ai
+from . import photo_ai, retail_lookup
 
 ROOT = Path(__file__).resolve().parent
 UPLOADS = ROOT / 'uploads'
@@ -305,6 +305,10 @@ class ItemInput(BaseModel):
     notes: str = Field(default='', max_length=1000)
     asking_price_minor: int | None = Field(default=None, gt=0, le=100000000)
     original_retail_fils: int | None = Field(default=None, gt=0, le=100000000)
+    retail_source_url: str | None = Field(default=None, max_length=2000)
+    retail_price_basis: Literal['exact', 'average'] | None = None
+    resale_rrp_percent: float | None = Field(default=None, ge=.01, le=100)
+    luxury: bool | None = None
     reserved_label: str = Field(default='', max_length=500)
     description: str = Field(default='', max_length=500)
     title_part: str = Field(default='', max_length=60)
@@ -313,8 +317,19 @@ class ItemInput(BaseModel):
     piece_count: int | None = Field(default=None, gt=0, le=1000000)
     weight_kg: float | None = Field(default=None, gt=0, le=100000)
 
+    @field_validator('retail_source_url')
+    @classmethod
+    def validate_retail_source(cls, value):
+        if value is not None and not retail_lookup.source_url(value):
+            raise ValueError('Use a valid HTTP or HTTPS retail source link.')
+        return value
+
     @model_validator(mode='after')
     def category_fields(self):
+        if self.category != 'Re-sale' or self.original_retail_fils is None:
+            self.retail_source_url = self.retail_price_basis = self.resale_rrp_percent = None
+        if self.category != 'Re-sale':
+            self.luxury = None
         if self.piece_count is not None or self.weight_kg is not None:
             if self.category != 'Dispose' or self.piece_count is None or self.weight_kg is None:
                 raise ValueError('For recycling, enter both the item count and the weight in kg.')
@@ -726,6 +741,7 @@ def bootstrap(staff=Depends(staff_user), db: Session = Depends(get_db)):
     result['photo_ai_available'] = photo_provider is not None
     result['photo_ai_local_model'] = photo_provider.model if isinstance(photo_provider, photo_ai.LocalVision) else None
     result['photo_ai_chatgpt_import'] = pii_engine is not None
+    result['retail_lookup_available'] = retail_lookup.enabled()
     private_fields = {row.donation_id: row for row in db.scalars(select(DonationPrivate))}
     for donation in result['donations']:
         row = private_fields.get(donation['id'])
@@ -1042,6 +1058,28 @@ class PhotoSuggestionInput(BaseModel):
 
 
 photo_ai_slots = BoundedSemaphore(2)
+retail_lookup_slots = BoundedSemaphore(2)
+
+
+class RetailLookupInput(BaseModel):
+    query: str = Field(min_length=2, max_length=160, pattern=r'\S')
+
+
+@app.post('/api/retail-lookup')
+def lookup_retail(data: RetailLookupInput, staff=Depends(staff_user)):
+    query = ' '.join(data.query.split())
+    if len(query) < 2:
+        raise HTTPException(422, 'Enter a product name or model.')
+    if not retail_lookup.enabled():
+        raise HTTPException(503, 'Retail lookup is not configured.')
+    if not retail_lookup_slots.acquire(blocking=False):
+        raise HTTPException(429, 'Retail lookup is busy. Try again shortly.')
+    try:
+        return {'matches': retail_lookup.search(query)}
+    except (httpx.HTTPError, OSError, ValueError):
+        raise HTTPException(502, 'Retail lookup is unavailable. Try again or enter a verified price.') from None
+    finally:
+        retail_lookup_slots.release()
 
 
 @app.post('/api/photo-suggestions')
@@ -1178,7 +1216,7 @@ svg{display:block;flex-shrink:0;width:36mm;height:36mm}
 .qr-artwork{display:grid;place-items:center;flex:none}
 .bag-label svg{width:min(108mm,100%);height:auto;aspect-ratio:1}
 .bag-label .print-brand{margin:auto}
-button{font:inherit;padding:12px;margin:0 0 12px;cursor:pointer;background:var(--brand-orange,#f19820);border:0;border-radius:7px}
+button{font:inherit;font-size:.75em;padding:9px;max-width:100%;margin:0 0 12px;cursor:pointer;background:var(--brand-orange,#f19820);border:0;border-radius:7px}
 #native:target~button{display:none}
 @media screen{
     .bag-label .qr-artwork{width:100%}

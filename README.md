@@ -22,6 +22,10 @@ docker compose up -d --build
 
 If `.env` already exists, keep it instead of overwriting your settings.
 
+### Optional updated workspace layout
+
+Select **Try new layout** in the header, or open `http://localhost:8000/?layout=updated`. On phones and in the Android app, use the layout icon in the workspace header. The choice is saved on the device. Select **Back to original** or open `/?layout=original` on your server to return to the original workspace. Both layouts use the same accounts, records, and server settings.
+
 The web workspace and Android app send photo categorization to the same Qwen service. On Windows, use Docker Desktop with its WSL 2 backend and run `scripts/Enable-LocalPhotoAI.ps1` to provision Qwen. The script checks for NVIDIA GPU access and saves the Compose settings so subsequent `docker compose up` commands start Qwen with GPU access when available.
 
 - App: **http://localhost:8000**

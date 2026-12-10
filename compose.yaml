@@ -63,6 +63,7 @@ services:
       PHOTO_AI_UAE_REGIONAL_CONFIRMED: ${PHOTO_AI_UAE_REGIONAL_CONFIRMED:-false}
       PHOTO_AI_KEY_FILE: /run/givingflow-private/azure-openai.key
       PHOTO_AI_RETAIL_CATALOG: /run/givingflow-private/retail-prices.json
+      RETAIL_LOOKUP_KEY_FILE: /run/givingflow-private/serpapi.key
       PHOTO_AI_LOCAL_MODEL: ${PHOTO_AI_LOCAL_MODEL:-}
     volumes: ["uploads:/app/backend/uploads", "./private-config:/run/givingflow-private:ro"]
     networks: ["default", "private_records", "photo_inference"]
