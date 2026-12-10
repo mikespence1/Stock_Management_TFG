@@ -4,23 +4,17 @@ import { App } from './main';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
-test('the updated layout uses section-specific actions and can restore the original on the same page',async()=>{
+test('Inventory has its own primary action even from an old layout bookmark',async()=>{
  const originalUrl=window.location.href;
  setup();
  try{
-   window.history.replaceState(null,'','/?page=inventory&layout=updated');
+   window.history.replaceState(null,'','/?page=inventory&layout=original');
    render(<App/>);
    expect(await screen.findByRole('heading',{name:'Inventory'})).toBeTruthy();
-   expect(document.documentElement.dataset.workspaceLayout).toBe('updated');
    expect(screen.getByRole('button',{name:'Scan QR'})).toBeTruthy();
    expect(screen.queryByRole('button',{name:'Sort an item'})).toBeNull();
-   fireEvent.click(screen.getByRole('button',{name:'Restore original layout'}));
-   expect(await screen.findByRole('heading',{name:/Everything, accounted for/})).toBeTruthy();
-   expect(screen.getByRole('button',{name:'Sort an item'})).toBeTruthy();
-   expect(document.documentElement.dataset.workspaceLayout).toBeUndefined();
-   expect(window.localStorage.getItem('thrift-for-good.workspace-layout')).toBeNull();
+   expect(screen.queryByRole('button',{name:/layout/i})).toBeNull();
  }finally{
-   window.localStorage.removeItem('thrift-for-good.workspace-layout');
    window.history.replaceState(null,'',originalUrl);
  }
 });
@@ -67,7 +61,7 @@ test('overview groups active items by donation drop-off and sales by the recorde
  expect(screen.queryByRole('region',{name:'Process guide summary'})).toBeNull();
 });
 
-test('mobile exposes Process guide as a header link and saves Shopify drafts through Android',async()=>{
+test('the Android admin menu opens Process guide and the app saves Shopify drafts',async()=>{
  const {data,fetchMock}=setup();
  const saveJsonFile=vi.fn();
  vi.stubGlobal('GivingFlowAndroid',{saveJsonFile});
@@ -79,11 +73,11 @@ test('mobile exposes Process guide as a header link and saves Shopify drafts thr
    return originalFetch(url,options);
  });
  render(<App/>);
- const guide=await screen.findByRole('link',{name:'Process guide'});
- expect(guide.nextElementSibling?.getAttribute('aria-label')).toBe('Open people');
- fireEvent.click(guide);
- expect(screen.getByRole('heading',{name:/From donation to destination/})).toBeTruthy();
- fireEvent.click(screen.getAllByRole('button',{name:'Inventory'})[0]);
+ const navigation=within(await screen.findByRole('navigation',{name:'Mobile workspace'}));
+ fireEvent.click(navigation.getByText('More'));
+ fireEvent.click(navigation.getByRole('button',{name:'Process guide'}));
+ expect(screen.getByRole('heading',{name:'Process guide',level:1})).toBeTruthy();
+ fireEvent.click(navigation.getByRole('button',{name:'Inventory'}));
  fireEvent.click(await screen.findByRole('button',{name:/Test book/}));
  const drawer=within(screen.getByRole('dialog',{name:'Test book'}));
  const draft=drawer.getByRole('button',{name:'Shopify draft'});
@@ -128,10 +122,10 @@ test('Android users land on Donations and can edit inventory without a delete ac
    title:'Test book',status:'available',details:{},location:'Shelf',version:1,created_at:'2026-11-14T00:00:00Z'});
  render(<App/>);
  await screen.findByRole('button',{name:'Receive donation'});
- const navigation=within(screen.getByRole('navigation'));
+ const navigation=within(screen.getByRole('navigation',{name:'Mobile workspace'}));
  expect(navigation.getAllByRole('button').map(button=>button.querySelector('span')?.textContent))
    .toEqual(['Donations','Warehouse','Inventory']);
- expect(screen.queryByRole('link',{name:'Process guide'})).toBeNull();
+ expect(navigation.queryByText('More')).toBeNull();
  fireEvent.click(navigation.getByRole('button',{name:'Inventory'}));
  fireEvent.click(await screen.findByRole('button',{name:/Test book/}));
  const item=within(screen.getByRole('dialog',{name:'Test book'}));
@@ -266,6 +260,35 @@ test('Donations lists named donor bags and Warehouse retains anonymous bags',asy
  fireEvent.click(screen.getAllByRole('button',{name:/^Warehouse/})[0]);
  fireEvent.click(screen.getByRole('button',{name:/Being sorted/}));
  expect(within(screen.getByRole('dialog',{name:'Choose a donation bag'})).getByText('BAG-ANONYMOUS')).toBeTruthy();
+});
+
+test('warehouse cards and bag filters omit hidden bags and keep sorting separate from pending',async()=>{
+ const {data}=setup();
+ const first=data.donations[0];
+ Object.assign(data.donations[1],{warehouse_hidden:true});
+ for(const status of ['sorting','processed']){
+   data.donations.push({...first,id:'hidden-'+status,reference:'BAG-HIDDEN-'+status.toUpperCase(),status,warehouse_hidden:true} as typeof first);
+ }
+ render(<App/>);
+ const pending=await screen.findByRole('button',{name:/Bags to process 0/});
+ const sorting=screen.getByRole('button',{name:/Being sorted 1/});
+ const completed=screen.getByRole('button',{name:/Completed bags 0/});
+ fireEvent.click(pending);
+ let picker=within(screen.getByRole('dialog',{name:'Choose a donation bag'}));
+ expect(picker.getByText(/No bags at this stage/)).toBeTruthy();
+ fireEvent.change(picker.getByLabelText('Bag stage'),{target:{value:'all'}});
+ expect(picker.getByText('BAG-ORIGINAL')).toBeTruthy();
+ expect(picker.queryByText('BAG-SECOND')).toBeNull();
+ expect(picker.queryByText(/BAG-HIDDEN/)).toBeNull();
+ fireEvent.click(picker.getByRole('button',{name:'Close dialog'}));
+ fireEvent.click(sorting);
+ picker=within(screen.getByRole('dialog',{name:'Choose a donation bag'}));
+ expect(picker.getByText('BAG-ORIGINAL')).toBeTruthy();
+ expect(picker.queryByText('BAG-HIDDEN-SORTING')).toBeNull();
+ fireEvent.click(picker.getByRole('button',{name:'Close dialog'}));
+ fireEvent.click(completed);
+ picker=within(screen.getByRole('dialog',{name:'Choose a donation bag'}));
+ expect(picker.getByText(/No bags at this stage/)).toBeTruthy();
 });
 
 function setup(){

@@ -4,20 +4,21 @@ Use this guide for the tools available to Admin accounts. For daily work in Dona
 
 | Admin walkthrough chapter | Time |
 | --- | --- |
-| Overview and stock reporting | 0:16 |
-| Donors, customers and linked activity | 0:39 |
-| Manage supporting causes | 1:15 |
-| Create an account and choose a role | 1:34 |
-| Reset passwords and remove User accounts | 1:54 |
-| Remove an incorrect inventory record | 2:14 |
+| Navigate on desktop and mobile | 0:14 |
+| Overview and stock reporting | 0:25 |
+| Donors, customers and linked activity | 0:48 |
+| Manage supporting causes | 1:25 |
+| Create an account and choose a role | 1:43 |
+| Reset passwords and remove User accounts | 2:04 |
+| Remove an incorrect inventory record | 2:23 |
 
 [Watch the Admin walkthrough](../artifacts/Thrift-for-Good-Admin-Walkthrough.mp4)
 
 ## Open the Admin workspace
 
-Sign in with an Admin account using the same sign-in screen as other staff. Select **Try new layout** in the header to match the walkthrough. On a phone or in the Android app, tap the layout icon. In the updated mobile layout, open **More** for **Overview**, **People**, **Causes**, **Accounts**, and **Process guide**.
+Sign in with an Admin account using the same sign-in screen as other staff. Use the sidebar on desktop. On a phone or in the Android app, open **More** in the bottom navigation for **Overview**, **People**, **Causes**, **Accounts**, and **Process guide**.
 
-The layout choice applies to your browser or Android app. Use **Back to original** to switch back. Both layouts use the same records and permissions. If the server has no Admin, follow the first-account setup in the [deployment guide](DEPLOYMENT.md).
+If the server has no Admin, follow the first-account setup in the [deployment guide](DEPLOYMENT.md).
 
 ## Review sales and stock in Overview
 

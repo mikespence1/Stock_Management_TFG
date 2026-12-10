@@ -4,18 +4,19 @@ Follow this guide for daily work in **Donations**, **Warehouse** and **Inventory
 
 ## Open the workspace
 
-Sign in with your staff account. Select **Try new layout** in the header, or tap the layout icon on a phone or in the Android app. The updated mobile layout puts **Donations**, **Warehouse**, and **Inventory** along the bottom. Use **Back to original** to return to the previous layout on that device.
+Sign in with your staff account. Open **Donations**, **Warehouse**, or **Inventory** from the sidebar on desktop or from the bottom navigation on a phone or in the Android app.
 
 | User walkthrough chapter | Time |
 | --- | --- |
-| Receive, print and dispatch a donation | 0:21 |
-| Receive and sort the shirt in Warehouse | 0:45 |
-| Generate the item description with AI | 1:19 |
-| Resale pricing and the asking-price override | 2:14 |
-| Print the product label and finish the donation | 2:54 |
-| Track the original donation | 3:10 |
-| Review photos and update the online listing | 3:19 |
-| Record a sale and verify Sold status | 3:48 |
+| Navigate on desktop and mobile | 0:18 |
+| Receive, print and dispatch a donation | 0:26 |
+| Receive and sort the shirt in Warehouse | 0:50 |
+| Generate the item description with AI | 1:24 |
+| Resale pricing and the asking-price override | 2:19 |
+| Print the product label and finish the donation | 2:59 |
+| Track the original donation | 3:15 |
+| Review photos and update the online listing | 3:24 |
+| Record a sale and verify Sold status | 3:53 |
 
 [Watch the User walkthrough](../artifacts/Thrift-for-Good-User-Walkthrough.mp4)
 
@@ -66,13 +67,13 @@ Finishing a bag means all physical contents have been recorded. It does not mean
 
 Use the condition options offered for the item type. Priced standard resale stock requires **Excellent** condition. Items sorted as **Luxury pieces** also allow **Very good** or **Good**. Donor details come from the original donation.
 
-All sale prices are in **AED**. The sale form has no international currency selection. In the Sorting Room and Inventory, **Active items** is the default view and hides sold, donated and disposed records. Tap **All items** to include them, **Sold items** to inspect sales, or choose a specific status in the dropdown. These controls only change what is displayed; original bag links, photos and activity histories remain available.
+All sale prices are in **AED**. The sale form has no international currency selection. In **Warehouse** and Inventory, **Active items** is the default view and hides sold, donated and disposed records. Tap **All items** to include them, **Sold items** to inspect sales, or choose a specific status in the dropdown. These controls only change what is displayed; original bag links, photos and activity histories remain available.
 
 Clothes are the default item type. **Re-sale** offers clothing, books, ornaments, jewellery, shoes, bags, belts, scarves, watches and luxury pieces. Choose the route appropriate for the item. For clothing, enter percentages that total 100%, or select **Mix of materials / Other** and check **Composition cannot be read / No label** if the label is unreadable.
 
 ## Start with the physical bag
 
-Tap **Bags to process**, **Being sorted**, or **Completed bags** at the top of the Sorting Room. Select the bag matching the label in front of you, then choose **Scan this bag**. The app checks that the scan matches the selected bag. Scanning a bag that is in transit receives it at the warehouse; choose **Sort an item** in its details to begin.
+Tap **Bags to process**, **Being sorted**, or **Completed bags** at the top of **Warehouse**. Select the bag matching the label in front of you, then choose **Scan this bag**. The app checks that the scan matches the selected bag. Scanning a bag that is in transit receives it at the warehouse; choose **Sort an item** in its details to begin.
 
 The selected bag and original donor stay visible above the item collection. The category counts and displayed items are scoped to that bag. Use **Sort next item** to continue without choosing the donor or bag again. **Change bag** switches lots; the close icon returns the collection to all bags. The item's original bag is locked during entry, and the backend prevents assigning a captured photo to another bag or item.
 

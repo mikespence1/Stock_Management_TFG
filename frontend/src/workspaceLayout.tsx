@@ -1,52 +1,6 @@
-import { Ellipsis, PanelsTopLeft } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Ellipsis } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
-
-const preferenceKey = 'thrift-for-good.workspace-layout';
-type Layout = 'original' | 'updated';
-
-function initialLayout(): Layout {
-  const requested = new URLSearchParams(window.location.search).get('layout');
-  if (requested === 'updated' || requested === 'original') return requested;
-  try {
-    return window.localStorage.getItem(preferenceKey) === 'updated' ? 'updated' : 'original';
-  } catch {
-    return 'original';
-  }
-}
-
-export function useWorkspaceLayout() {
-  const [layout, setLayout] = useState(initialLayout);
-  useLayoutEffect(() => {
-    const { dataset } = document.documentElement;
-    if (layout === 'updated') dataset.workspaceLayout = layout;
-    else delete dataset.workspaceLayout;
-    try {
-      if (layout === 'updated') window.localStorage.setItem(preferenceKey, layout);
-      else window.localStorage.removeItem(preferenceKey);
-    } catch {
-      // The current session can still switch layouts without persistent storage.
-    }
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('layout')) {
-      url.searchParams.delete('layout');
-      window.history.replaceState(window.history.state, '', url);
-    }
-    return () => { delete dataset.workspaceLayout; };
-  }, [layout]);
-  return {
-    updatedLayout: layout === 'updated',
-    toggleLayout: () => setLayout(current => current === 'updated' ? 'original' : 'updated'),
-  };
-}
-
-export function LayoutSwitch({ updated, onToggle }: { updated: boolean; onToggle: () => void }) {
-  const label = updated ? 'Restore original layout' : 'Try updated layout';
-  return <button type="button" className="workspace-layout-switch" onClick={onToggle} aria-label={label} title={label}>
-    <PanelsTopLeft size={18} aria-hidden="true"/>
-    <span>{updated ? 'Back to original' : 'Try new layout'}</span>
-  </button>;
-}
 
 type Destination<Page> = readonly [Page, LucideIcon];
 export function BottomWorkspaceNav<Page extends string>({ primary, more, page, navigate }: {
@@ -98,7 +52,7 @@ export function useWorkspaceDialog(onClose: () => void) {
   close.current = onClose;
   useLayoutEffect(() => {
     const dialog = ref.current;
-    if (!dialog || document.documentElement.dataset.workspaceLayout !== 'updated') return;
+    if (!dialog) return;
     const opener = document.activeElement;
     const focusFrame = window.requestAnimationFrame(() => {
       if (topDialog() === dialog && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });

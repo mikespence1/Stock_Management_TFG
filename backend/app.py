@@ -85,6 +85,7 @@ class Donation(Base):
     __tablename__ = 'donations'
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     reference: Mapped[str] = mapped_column(String, unique=True, default=lambda: ref('BAG'))
+    warehouse_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     donor_id: Mapped[str | None] = mapped_column(String, nullable=True)
     anonymous: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String, default='received')
@@ -528,7 +529,7 @@ async def lifespan(app):
         'donations': {'dropoff_location': 'VARCHAR', 'donation_type': 'VARCHAR',
                       'package_count': 'INTEGER NOT NULL DEFAULT 1', 'declaration_at': 'TIMESTAMP',
                       'terms_version': 'VARCHAR', 'inbound_kg': 'FLOAT', 'item_count': 'INTEGER',
-                      'route_weights_kg': 'JSON'},
+                      'route_weights_kg': 'JSON', 'warehouse_hidden': 'BOOLEAN NOT NULL DEFAULT FALSE'},
         'items': {'label_svg': 'TEXT', 'archived': 'BOOLEAN NOT NULL DEFAULT FALSE'},
         'sales': {'location': 'VARCHAR'},
     }

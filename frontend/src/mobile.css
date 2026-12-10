@@ -1,4 +1,3 @@
-.mobile-guide-link { display: none; }
 .item-file-actions { display: flex; align-items: stretch; gap: 6px; }
 .item-file-actions .button {
     min-width: 0;
@@ -36,35 +35,10 @@
 }
 [data-mobile-layout] .topbar > div { min-width: 0; }
 [data-mobile-layout] .topbar-right { flex: 0 0 auto; gap: 8px !important; }
-[data-mobile-layout] .mobile-guide-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
-    color: var(--brand-turquoise-dark);
-    font-size: 11px;
-    font-weight: 600;
-    text-underline-offset: 2px;
-    white-space: nowrap;
-}
 [data-mobile-layout] .topbar .mobile-brand .brand-wordmark { max-width: 100%; }
 [data-mobile-layout] .top-date,
 [data-mobile-layout] .topbar .connection { display: none; }
 
-[data-mobile-layout] .mobile-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 0 0 16px;
-    padding: 0;
-    overflow: visible;
-}
-[data-mobile-layout] .mobile-nav button {
-    flex: 1 0 90px;
-    padding-inline: 8px;
-    font-size: 12px;
-    white-space: nowrap;
-    overflow-wrap: normal;
-}
 
 [data-mobile-layout] .filter-bar,
 [data-mobile-layout] .toolbar-controls,

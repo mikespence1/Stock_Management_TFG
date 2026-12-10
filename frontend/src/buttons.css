@@ -1,17 +1,5 @@
-/* Reserve the enlarged treatment for the main actions at the top of each section. */
-.page-heading .heading-actions > .button,
-.section-primary-action {
-    zoom: 1.5;
-}
-
-[role="dialog"] :is(button, .button) {
-    zoom: 0.75;
-}
-
 button,
-.button,
-[data-mobile-layout] .mobile-nav button,
-[data-mobile-layout] .mobile-guide-link {
+.button {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -102,8 +90,6 @@ button,
 
 @media (max-width: 600px) {
     .topbar { min-height: 54px; }
-    .mobile-nav { flex-wrap: wrap; }
-    .mobile-nav button { flex: 1 1 90px; }
     .form-footer > .button { flex: 1 1 auto; }
     .bag-picker-actions { padding-inline-start: 0; }
 }

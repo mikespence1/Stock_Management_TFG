@@ -20,17 +20,17 @@ You can change the PC address later using the native **Server** button. The app 
 
 ## End-to-end test
 
-Tap the layout icon in the workspace header to try the updated layout. **Donations**, **Warehouse**, and **Inventory** appear along the bottom. Admins can find the other sections under **More**. Use the layout icon again to return to the original layout.
+**Donations**, **Warehouse**, and **Inventory** appear along the bottom. Admins can open **More** for **Overview**, **People**, **Causes**, **Accounts**, and **Process guide**.
 
 1. In **Donations**, receive a named or anonymous donation. Pick the drop-off location, confirm the package count and declaration, then choose **Save & create bag label**. Confirm that the bag appears on the PC after refreshing.
 2. Print its bag QR label using Android’s Print / Save PDF dialog. Save a PDF or use a configured network printer; attach the label to the physical bag.
-3. Send the bag to the warehouse. In the Sorting Room, tap **Bags to process**, choose the bag and tap **Scan this bag**. Android requests camera permission the first time. Scan the printed QR; the app receives the bag at the warehouse.
+3. Send the bag to the warehouse. In **Warehouse**, tap **Bags to process**, choose the bag and tap **Scan this bag**. Android requests camera permission the first time. Scan the printed QR; the app receives the bag at the warehouse.
 4. Choose **Sort an item**. For resale clothing, tap **Take photos** and confirm the front, back and care-label views. Each photo saves against the original bag.
 5. If AI is enabled, confirm the photo check to start the draft automatically. Tap **Generate Item Description** to run it again. Verify the garment details and the blend percentages, then tap **Apply item details**. Review the suggested price in **Resale pricing**, including **Luxury Item?** and the manual asking-price override. [User guide](WORKFLOW.md#generate-a-product-description-with-ai)
 6. Save the item and print its QR. Confirm the photos and draft description are visible in **Inventory** on the PC. Admins can also see the item under the original bag in **People → Donors**.
 7. Finish the bag after recording all contents. Scan an item QR to move it, send/return service work, record a customer-linked sale, donate it or dispose of it. Verify its journey and the original donor/bag link on both devices.
 
-8. In **Inventory**, filter by date, donor, item, and status, select multiple items, then open **View QR labels** and try the native print action. For an Admin account, check that **People**, **Causes**, and **Accounts** are accessible. [Admin guide](ADMIN.md)
+8. In **Inventory**, filter by date, donor, item, and status, select multiple items, then open **View QR labels** and try the native print action. For an Admin account, open **More** to check that **People**, **Causes**, and **Accounts** are accessible. [Admin guide](ADMIN.md)
 
 Native camera capture and QR scanning work over the configured local HTTP connection; they do not depend on browser getUserMedia or Google Play services. The QR decoder is bundled in the APK. The optional photo library uses Android’s document picker. Photos are compressed and rotated correctly before saving to the PC database.
 

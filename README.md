@@ -22,9 +22,9 @@ docker compose up -d --build
 
 If `.env` already exists, keep it instead of overwriting your settings.
 
-### Optional updated workspace layout
+### Workspace navigation
 
-Select **Try new layout** in the header, or open `http://localhost:8000/?layout=updated`. On phones and in the Android app, use the layout icon in the workspace header. The choice is saved on the device. Select **Back to original** or open `/?layout=original` on your server to return to the original workspace. Both layouts use the same accounts, records, and server settings.
+Use the sidebar on desktop. On a phone or in the Android app, use **Donations**, **Warehouse**, and **Inventory** along the bottom. Admins can open **More** for the remaining sections and the **Process guide**.
 
 The web workspace and Android app send photo categorization to the same Qwen service. On Windows, use Docker Desktop with its WSL 2 backend and run `scripts/Enable-LocalPhotoAI.ps1` to provision Qwen. The script checks for NVIDIA GPU access and saves the Compose settings so subsequent `docker compose up` commands start Qwen with GPU access when available.
 
@@ -52,7 +52,7 @@ The app includes **60 items**: 10 resale clothing items, 10 resale books, and 10
 1. In **Donations**, choose **Receive donation**. Enter donor details, or select **Anonymous donation**. No contact is the default. Email or phone contact requires the matching contact detail.
 2. Save the bag. In its details, choose **Print QR label**. Print it or save the browser print output as PDF. Attach the label to the bag, then choose **Send to warehouse**.
 3. At the warehouse, scan the bag or enter its reference. Choose **Receive & start sorting**.
-4. In the Sorting Room, tap a top card to choose a bag, then **Scan this bag**. Scanning an incoming bag receives it at the warehouse. The selected bag stays visible while you sort; a mismatched bag scan is rejected. **Open manually** is available when a label cannot be scanned.
+4. In **Warehouse**, tap a top card to choose a bag, then **Scan this bag**. Scanning an incoming bag receives it at the warehouse. The selected bag stays visible while you sort; a mismatched bag scan is rejected. **Open manually** is available when a label cannot be scanned.
 5. Choose **Sort next item** for every physical item. Select the item route and complete its form. For resale clothing, add the front, back and care-label photos. Use **Generate Item Description** when AI is enabled, verify any fabric blend against the label, and review the suggested asking price before saving. Print and attach the item’s own QR label. [Photo, AI, and pricing steps](docs/WORKFLOW.md#generate-a-product-description-with-ai)
 6. Finish the bag after all its physical contents have been recorded. A completed bag does not close its items; they continue independently.
 7. Scan an item later to move it, sell it, confirm donation, send/receive repairs or cleaning, re-sort it, or confirm disposal. Every successful processing step records the staff member and timestamp. In **People → Donors**, tap a donor to see all their bags, items and photos.
