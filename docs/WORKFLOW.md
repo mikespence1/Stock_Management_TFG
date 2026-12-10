@@ -1,6 +1,23 @@
-# Staff workflow and QR labels
+# User guide for donations, warehouse and inventory
 
-For day-to-day work in Donations, Warehouse and Inventory, watch the [User walkthrough](../artifacts/Thrift-for-Good-User-Walkthrough.mp4). For features unique to the Admin role, watch the [Admin walkthrough](../artifacts/Thrift-for-Good-Admin-Walkthrough.mp4).
+Follow this guide for daily work in **Donations**, **Warehouse** and **Inventory**. For staff accounts, directories, causes and other Admin tools, use the [Admin guide](ADMIN.md).
+
+## Open the workspace
+
+Sign in with your staff account. Select **Try new layout** in the header, or tap the layout icon on a phone or in the Android app. The updated mobile layout puts **Donations**, **Warehouse**, and **Inventory** along the bottom. Use **Back to original** to return to the previous layout on that device.
+
+| User walkthrough chapter | Time |
+| --- | --- |
+| Receive, print and dispatch a donation | 0:21 |
+| Receive and sort the shirt in Warehouse | 0:45 |
+| Generate the item description with AI | 1:19 |
+| Resale pricing and the asking-price override | 2:14 |
+| Print the product label and finish the donation | 2:54 |
+| Track the original donation | 3:10 |
+| Review photos and update the online listing | 3:19 |
+| Record a sale and verify Sold status | 3:48 |
+
+[Watch the User walkthrough](../artifacts/Thrift-for-Good-User-Walkthrough.mp4)
 
 ## The two-label rule
 
@@ -10,7 +27,11 @@ For day-to-day work in Donations, Warehouse and Inventory, watch the [User walkt
 
 Both labels contain a stable URL such as `https://your-server/track/<uuid>`, plus a short readable reference (`BAG-…` or `ITM-…`). The URL contains no donor identity. Scanning opens the record after staff sign-in. Reprinting a label does not create a new bag or item.
 
-## Intake and warehouse flow
+## Receive, label and dispatch a donation
+
+1. Open **Donations** and choose **Receive donation**. Find the existing donor, enter the details for a new donor, or select **Anonymous donation**.
+2. Choose the drop-off location, enter the number of bags or boxes, and confirm the donor declaration. Choose **Save & create bag label**.
+3. Print and attach one copy of the bag label to each package. Select **Send to warehouse** when the donation leaves the shop.
 
 ```mermaid
 flowchart TD
@@ -35,7 +56,7 @@ Finishing a bag means all physical contents have been recorded. It does not mean
 
 | Route | Required processor data | Next actions | Final stage |
 | --- | --- | --- | --- |
-| Re-sale / clothing | Item name, brand, exactly 3 photos, condition, material percentages totalling 100%, storage location, supporting cause; donor inherited from bag | Move location, mark online listing, record price/currency and optional customer | Sold |
+| Re-sale / clothing | Item name, brand or **Brand not visible**, exactly 3 photos, condition, material composition or unreadable label, stock location, supporting cause | Move location, mark online listing, record sale | Sold |
 | Re-sale / book | Title, author, condition, storage location, supporting cause; donor inherited from bag | Move location, mark online listing, record price/currency and optional customer | Sold |
 | Re-sale / jewellery and ornaments | Item name, condition, location and cause; optional brand/maker and up to 3 photos; donor inherited from bag | Move location, mark online listing, record sale | Sold |
 | Donate | Item type, recipient / place donated to | Confirm handover | Donated |
@@ -43,11 +64,11 @@ Finishing a bag means all physical contents have been recorded. It does not mean
 | Clean | Item type, laundry; optional care note | Send to laundry → mark returned → re-sort | Determined by re-sort |
 | Dispose | Item type, appropriate disposal route | Confirm after physical disposal | Disposed |
 
-Resale conditions: Excellent, Very good, Good and Fair. Donor details are inherited from the donation, so processors do not re-enter them. Donate intentionally keeps its form minimal.
+Use the condition options offered for the item type. Priced standard resale stock requires **Excellent** condition. Items sorted as **Luxury pieces** also allow **Very good** or **Good**. Donor details come from the original donation.
 
 All sale prices are in **AED**. The sale form has no international currency selection. In the Sorting Room and Inventory, **Active items** is the default view and hides sold, donated and disposed records. Tap **All items** to include them, **Sold items** to inspect sales, or choose a specific status in the dropdown. These controls only change what is displayed; original bag links, photos and activity histories remain available.
 
-Clothes are the default item type for new records. Resale is limited to **clothes, books, ornaments and jewellery**. Shoes, hats, homeware, bags and Other can follow Donate, Mend, Clean and Dispose, but cannot be sold or exported as resale. Clothing resale still requires three photos and composition totalling 100%; the other permitted resale types do not inherit clothing-only requirements. Existing unsold stock that no longer qualifies is marked for re-sorting without changing its QR or original donation link; historical sales are retained.
+Clothes are the default item type. **Re-sale** offers clothing, books, ornaments, jewellery, shoes, bags, belts, scarves, watches and luxury pieces. Choose the route appropriate for the item. For clothing, enter percentages that total 100%, or select **Mix of materials / Other** and check **Composition cannot be read / No label** if the label is unreadable.
 
 ## Start with the physical bag
 
@@ -75,7 +96,7 @@ If the AI button is missing, ask an admin to check the server’s [AI setup](CLI
 
 ### Change the online listing status
 
-Admins can open **Edit item** from the inventory record to revise the item name, location or asking price. Select **Save changes** and check the updated record. To change whether the app records the item as listed, use the separate listing control:
+Open **Edit item** from the inventory record to revise the item name, location or asking price. Select **Save changes** and check the updated record. Use the listing control to update online status.
 
 1. Open an **Available** resale item in **Inventory** and choose **Online listing → Change**.
 2. In **Mark listed** or **Mark not listed**, confirm the stock location and select **Save**. Check the new status in the item details.
@@ -109,20 +130,17 @@ flowchart LR
 
 Mending and cleaning do not create replacement items. The original QR stays attached during service and remains usable after re-sorting.
 
-## A practical example
+## Track an item back to its donation
 
-1. A donor gives one bag containing a shirt and a book. Intake creates one bag ID and QR.
-2. Warehouse receives the bag and creates **two** item records.
-3. The shirt is marked Clean and sent to a laundry with its own item QR. The book is classified Re-sale with its title, author, condition, shelf and cause.
-4. The bag is marked complete because both contents are recorded.
-5. The shirt returns. Staff scan its existing QR, mark returned, and re-sort it to Re-sale with 3 photos, brand, materials, condition, location and cause.
-6. The shirt sells. Staff scan its code and record the amount and customer. Its record still links back to the original donor and donation; its timeline includes the cleaning trip.
+1. Open the sold or unsold item in **Inventory** or scan its item QR.
+2. Open **Original donation** to check the source bag and other items in it.
+3. Review **Journey & activity** to see the item and bag actions recorded by staff.
 
 ## Printing and daily operation
 
 - Print the bag label immediately after intake, or reprint it from the bag details.
 - Print an item label after sorting. The current print template uses A4 sheets, dashed cut guides and approximately 36 mm QR codes. It is not aligned to a specific adhesive-sheet brand. Confirm printer scaling at 100%, scan a proof, and adjust the template before bulk printing.
-- In Warehouse or Inventory, select item checkboxes and choose Labels to print a batch.
+- In Inventory, select item checkboxes or use **Select filtered labels**, then choose **View QR labels**. A preview accepts up to 100 labels.
 - Keep the blank margin around QR codes and attach them to a flat tag or smooth area. Avoid folds and tape glare over the symbol.
 - Use your server's stable reachable address before printing. Retain the same hostname if the server moves.
 - If scanning fails, enter the printed reference in Scan QR. If a label is damaged, locate the item and reprint; do not create a duplicate record.

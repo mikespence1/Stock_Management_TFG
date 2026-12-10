@@ -39,6 +39,8 @@ The web workspace and Android app send photo categorization to the same Qwen ser
 - **User** opens on Donations and can work in Donations, Warehouse, and Inventory. Inventory deletion and directory management require an Admin account.
 - **Admin** can access every page, manage donors and customers in People, manage Causes, and delete inventory items. Open Accounts to create accounts, edit display names and sign-in usernames, or reset passwords. Password resets sign the affected account out on all devices.
 
+Read the [User guide](docs/WORKFLOW.md) for daily work and the [Admin guide](docs/ADMIN.md) for reporting, directories, causes and staff accounts. Each guide links to its updated walkthrough video.
+
 Existing accounts without an assigned role become Users on upgrade. To create the first Admin on a new server, run `docker compose exec app python -m backend.manage_staff ensure` after starting the app. Both roles use the same sign-in screen on the web and Android.
 
 The first startup creates tables and fictional sample records. Repeated startup preserves existing records. Operational records and photos use the `postgres_data` volume. Donor and customer records, signatures, and intake notes use the separate `pii_data` volume. A separate uploads volume retains legacy files. `docker compose stop` stops the app without removing them. Do not use `docker compose down -v` unless you intend to erase the data.
@@ -51,11 +53,11 @@ The app includes **60 items**: 10 resale clothing items, 10 resale books, and 10
 2. Save the bag. In its details, choose **Print QR label**. Print it or save the browser print output as PDF. Attach the label to the bag, then choose **Send to warehouse**.
 3. At the warehouse, scan the bag or enter its reference. Choose **Receive & start sorting**.
 4. In the Sorting Room, tap a top card to choose a bag, then **Scan this bag**. Scanning an incoming bag receives it at the warehouse. The selected bag stays visible while you sort; a mismatched bag scan is rejected. **Open manually** is available when a label cannot be scanned.
-5. Choose **Sort next item** for every physical item. Clothes are selected by default. **Re-sale permits only clothes, books, ornaments and jewellery.** The Donate route offers eligible clothing, footwear and accessories, luxury pieces, books in good condition, and textiles for recycling. Note any luxury or high-value item. Bag worn textiles separately and mark the bag for recycling. Select the category and complete its form. Use **Take photos** to capture up to three views; each shot saves automatically to PostgreSQL. The Android app opens the native camera directly; the web version uses live preview or its Device camera fallback. Print and attach the item's own QR label. All items and photos retain a link to their original donation and donor.
+5. Choose **Sort next item** for every physical item. Select the item route and complete its form. For resale clothing, add the front, back and care-label photos. Use **Generate Item Description** when AI is enabled, verify any fabric blend against the label, and review the suggested asking price before saving. Print and attach the item’s own QR label. [Photo, AI, and pricing steps](docs/WORKFLOW.md#generate-a-product-description-with-ai)
 6. Finish the bag after all its physical contents have been recorded. A completed bag does not close its items; they continue independently.
 7. Scan an item later to move it, sell it, confirm donation, send/receive repairs or cleaning, re-sort it, or confirm disposal. Every successful processing step records the staff member and timestamp. In **People → Donors**, tap a donor to see all their bags, items and photos.
 
-On **Inventory**, filter by the date an item was added (Dubai time), donor, item, and status. Tick items individually or choose **Select filtered items**, then open **View QR labels**. Each preview accepts up to 100 labels.
+On **Inventory**, filter by the date an item was added (Dubai time), donor, item, and status. Tick items individually or choose **Select filtered labels**, then open **View QR labels**. Each preview accepts up to 100 labels.
 
 Manage donor and customer records from **People** and charitable causes from **Causes**. Removing a record hides it from active lists and keeps its historical links.
 
