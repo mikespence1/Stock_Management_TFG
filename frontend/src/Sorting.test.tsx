@@ -588,3 +588,29 @@ test('sale entry is AED only and the submitted amount uses fils',async()=>{
  const call=fetchMock.mock.calls.find(([url])=>url==='/api/items/available/sale')!;
  expect(JSON.parse(call[1].body)).toMatchObject({currency:'AED',amount_minor:1725,location:'The Palm'});
 });
+
+
+test('regular users cannot see causes in scanned item details or sorting',async()=>{
+ const {data}=setup();
+ data.staff.role='user';
+ data.items.push({id:'private-item',reference:'ITM-PRIVATE',donation_id:'bag-1',category:'Re-sale',item_type:'book',
+   title:'Scanned book',status:'sold',cause_id:'cause-1',details:{},location:'Shop',created_at:'2026-11-14T00:00:00Z'});
+ data.sales.push({id:'sale-1',item_id:'private-item',cause_id:'cause-1',amount_minor:1000});
+ const originalUrl=window.location.href;
+ try{
+   window.history.replaceState(null,'','/track/private-item');
+   render(<App/>);
+   expect(await screen.findByRole('heading',{name:'Scanned book'})).toBeTruthy();
+   expect(screen.queryByText('Supporting')).toBeNull();
+   expect(screen.queryByText('Community Fund')).toBeNull();
+   expect(screen.queryByRole('button',{name:'Causes'})).toBeNull();
+   fireEvent.click(screen.getByRole('button',{name:'Close details'}));
+   fireEvent.click(screen.getAllByRole('button',{name:'Warehouse'})[0]);
+   fireEvent.click(screen.getAllByRole('button',{name:'Sort an item'})[0]);
+   fireEvent.click(within(within(await screen.findByRole('dialog',{name:'Choose a donation bag'})).getByText('BAG-ORIGINAL').closest('article')!).getByRole('button',{name:/Open manually/}));
+   fireEvent.click(within(await screen.findByRole('dialog',{name:'BAG-ORIGINAL'})).getByRole('button',{name:'Sort an item'}));
+   expect(await screen.findByRole('dialog',{name:'Sort an item'})).toBeTruthy();
+   expect(screen.queryByLabelText('Supporting cause *')).toBeNull();
+   expect(screen.queryByText('Community Fund')).toBeNull();
+ }finally{window.history.replaceState(null,'',originalUrl);}
+});

@@ -70,3 +70,11 @@ Enter the existing username and the new password twice. This signs that account 
 The authenticated app carries donor and customer information. Keep the service on your private NetBird network and limit the authorized peers. The included Android installer is a signed test build.
 
 [Ubuntu Docker prerequisites](https://docs.docker.com/engine/install/ubuntu/) · [Windows Docker prerequisites](https://docs.docker.com/desktop/setup/install/windows-install/)
+
+## Automatic thank-you emails
+
+Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls` for port 587 or `ssl` for port 465), `SMTP_USERNAME`, and `SMTP_PASSWORD` in the server's `.env`, then recreate the app with `docker compose up -d app`. The provider must authorize sending as **hello@thriftforgood.org**. Keep the password in `.env`, outside version control.
+
+A saved named donation sends ?Thank you for donating to Thrift for Good?; a recorded purchase sends ?Thank you for purchasing from Thrift for Good?. These transactional messages go to the linked donor or customer's email when present, regardless of their contact preference. Anonymous donations and walk-in sales without a linked email do not send messages. Messages contain no cause information.
+
+Sending runs in the background after the database commit. Missing SMTP configuration or delivery failure is logged without blocking the donation or sale. There is no automatic retry or historical backfill; a server shutdown during sending can lose a message. Purchases recorded only in Shopify POS currently do not trigger these emails because this app has no Shopify order webhook integration.

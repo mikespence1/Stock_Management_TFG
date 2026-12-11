@@ -649,3 +649,58 @@ def test_directory_edits_and_removal_preserve_history(client):
         assert client.delete(f"/api/{collection}/{row['id']}").json()['archived']
     assert client.post('/api/donations', json={'donor_id': donor['id']}).status_code == 422
     assert any(b['id'] == bag['id'] and b['donor_id'] == donor['id'] for b in bootstrap(client)['donations'])
+
+
+def test_causes_are_private_to_admin(client, monkeypatch):
+    cause = client.post('/api/causes', json={'name': 'Admin only fund'}).json()
+    monkeypatch.setenv('ACTIVE_CAUSE_ID', cause['id'])
+    bag = sorting_bag(client)
+    client.post('/api/staff', json={'username': 'cause-user', 'name': 'User', 'password': 'first-password'})
+    with TestClient(module.app) as user:
+        assert user.post('/api/login', json={'email': 'cause-user', 'password': 'first-password'}).status_code == 200
+        assert user.post('/api/donations', json={'donor': {'name': 'Donor', 'cause_ids': [cause['id']]}}).status_code == 403
+        values = dict(item_type='book', title='Private cause book', author='Author', condition='good', location='Shelf')
+        assert create_item(user, bag, 'Re-sale', **values, cause_id=cause['id']).status_code == 403
+        response = create_item(user, bag, 'Re-sale', **values)
+        assert response.status_code == 201
+        item = response.json()
+        assert 'cause_id' not in item
+        workspace = bootstrap(user)
+        assert workspace['causes'] == []
+        assert 'active_cause_id' not in workspace and 'default_cause_id' not in workspace
+        assert all('cause_id' not in row for row in workspace['items'] + workspace['sales'])
+        assert all('cause_ids' not in row for row in workspace['donors'])
+        assert user.get('/api/resolve', params={'code': item['id']}).json() == {'kind': 'item', 'id': item['id']}
+        assert 'cause' not in user.get(f"/api/items/{item['id']}/shopify-export").json()
+        admin_item = next(row for row in bootstrap(client)['items'] if row['id'] == item['id'])
+        assert admin_item['cause_id'] == cause['id']
+        assert client.get(f"/api/items/{item['id']}/shopify-export").json()['cause'] == cause['name']
+        sale = user.post(f"/api/items/{item['id']}/sale", json={'version': item['version'], 'amount_minor': 1000}).json()
+        assert 'cause_id' not in sale
+        assert next(row for row in bootstrap(client)['sales'] if row['id'] == sale['id'])['cause_id'] == cause['id']
+
+
+def test_transactional_thank_you_triggers_after_save(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(module.thank_you, 'send', lambda email, kind: sent.append((email, kind)))
+    response = client.post('/api/donations', json={'donor': {'name': 'Email donor', 'email': 'donor@example.com'}})
+    assert response.status_code == 201
+    assert sent == [('donor@example.com', 'donation')]
+    bag = response.json()
+    assert client.post('/api/donations', json={'donor_id': bag['donor_id']}).status_code == 201
+    assert len(sent) == 2
+    assert client.post('/api/donations', json={'anonymous': True, 'donor_id': bag['donor_id']}).status_code == 201
+    assert client.post('/api/donations', json={'donor': {'name': 'No email'}}).status_code == 201
+    assert client.post('/api/donations', json={'donor': {'name': 'Bad email', 'email': 'invalid'}}).status_code == 422
+    assert len(sent) == 2
+    bag = bag_action(client, bag_action(client, bag, 'dispatch'), 'receive')
+    customer = client.post('/api/customers', json={'name': 'Email customer', 'email': 'customer@example.com'}).json()
+    cause = bootstrap(client)['causes'][0]['id']
+    for customer_id in (customer['id'], None):
+        item = create_item(client, bag, 'Re-sale', item_type='book', title='Book', author='Author',
+                           condition='good', location='Shelf', cause_id=cause).json()
+        body = {'version': item['version'], 'amount_minor': 1000, 'customer_id': customer_id}
+        assert client.post(f"/api/items/{item['id']}/sale", json=body).status_code == 201
+        assert client.post(f"/api/items/{item['id']}/sale", json=body).status_code == 409
+    assert sent == [('donor@example.com', 'donation'), ('donor@example.com', 'donation'),
+                    ('customer@example.com', 'purchase')]

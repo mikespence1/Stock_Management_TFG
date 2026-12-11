@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 import qrcode
 import httpx
 import qrcode.image.svg
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 from .privacy import migrate_private_records
-from . import photo_ai, retail_lookup
+from . import photo_ai, retail_lookup, thank_you
 
 ROOT = Path(__file__).resolve().parent
 UPLOADS = ROOT / 'uploads'
@@ -426,8 +426,11 @@ class CauseInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default='', max_length=500)
 
-def obj(row):
+def obj(row, staff=None):
     values = {c.name: getattr(row, c.name) for c in row.__table__.columns if c.name not in {'password', 'label_svg'}}
+    if staff is not None and staff.role != 'admin':
+        values.pop('cause_id', None)
+        values.pop('cause_ids', None)
     return {key: value.replace(tzinfo=timezone.utc) if isinstance(value, datetime) and value.tzinfo is None else value for key, value in values.items()}
 
 def donation_record(donation, private=None):
@@ -469,10 +472,14 @@ def default_cause_id(db):
                      .order_by(Cause.id).limit(1))
 
 
-def apply_item(db, item, data):
+def apply_item(db, item, data, staff):
+    if staff.role != 'admin':
+        if data.cause_id is not None:
+            raise HTTPException(403, 'Only Admin can assign causes.')
+        data.cause_id = item.cause_id
     if data.category == 'Re-sale':
         data.cause_id = configured_cause_id(db) or data.cause_id or default_cause_id(db)
-        if not data.cause_id:
+        if not data.cause_id and staff.role == 'admin':
             raise HTTPException(422, 'Choose a cause for the resale item.')
     if data.cause_id:
         cause = require(db, Cause, data.cause_id)
@@ -725,18 +732,19 @@ def sign_in_config():
 
 @app.get('/api/bootstrap')
 def bootstrap(staff=Depends(staff_user), db: Session = Depends(get_db)):
-    result = {key: [obj(r) for r in db.scalars(select(model)).all()] for key, model in [('donors', Donor), ('customers', Customer), ('donations', Donation), ('items', Item), ('causes', Cause), ('sales', Sale), ('events', Event)]}
+    result = {key: [obj(r, staff) for r in db.scalars(select(model)).all()] for key, model in [('donors', Donor), ('customers', Customer), ('donations', Donation), ('items', Item), ('causes', Cause), ('sales', Sale), ('events', Event)]}
     result['staff'] = staff_details(staff)
     if staff.role != 'admin':
         for collection, fields in [('donors', ('id', 'name', 'email', 'contact_preference', 'archived')),
-                                   ('customers', ('id', 'name', 'archived')),
-                                   ('causes', ('id', 'name', 'archived'))]:
+                                   ('customers', ('id', 'name', 'archived'))]:
             result[collection] = [{field: row[field] for field in fields} for row in result[collection]]
     result['database'] = engine.dialect.name
     result['public_base_url'] = os.getenv('PUBLIC_BASE_URL', 'http://localhost:8000')
     result['donation_terms'] = donation_terms_config()
-    result['active_cause_id'] = configured_cause_id(db)
-    result['default_cause_id'] = default_cause_id(db)
+    result['causes'] = result['causes'] if staff.role == 'admin' else []
+    if staff.role == 'admin':
+        result['active_cause_id'] = configured_cause_id(db)
+        result['default_cause_id'] = default_cause_id(db)
     result['shopify_pos_only'] = shopify_pos_only()
     photo_provider = photo_ai.settings() if pii_engine is not None else None
     result['photo_ai_available'] = photo_provider is not None
@@ -758,7 +766,7 @@ def shopify_pos_only():
     return os.getenv('SHOPIFY_POS_ONLY', '').lower() == 'true'
 
 @app.post('/api/donations', status_code=201)
-def create_donation(data: DonationInput, staff=Depends(staff_user), db: Session = Depends(get_db)):
+def create_donation(data: DonationInput, background_tasks: BackgroundTasks, staff=Depends(staff_user), db: Session = Depends(get_db)):
     terms = donation_terms_config()
     signature_name = ' '.join(data.signature_name.split())
     if signature_name and (data.anonymous or not data.accepted_declaration or not terms):
@@ -773,6 +781,8 @@ def create_donation(data: DonationInput, staff=Depends(staff_user), db: Session 
         if donor.archived:
             raise HTTPException(422, 'Choose an active donor.')
     elif data.donor:
+        if data.donor.cause_ids and staff.role != 'admin':
+            raise HTTPException(403, 'Only Admin can assign causes.')
         for cause_id in data.donor.cause_ids:
             if require(db, Cause, cause_id).archived:
                 raise HTTPException(422, 'Choose an active cause.')
@@ -801,6 +811,8 @@ def create_donation(data: DonationInput, staff=Depends(staff_user), db: Session 
     db.flush()
     record(db, donation.id, f'Donation received at {donation.location}', staff.name)
     db.commit()
+    if not donation.anonymous and donor and donor.email and not donor.archived:
+        background_tasks.add_task(thank_you.send, donor.email, 'donation')
     return donation_record(donation, private)
 
 @app.post('/api/donations/{key}/action')
@@ -854,7 +866,7 @@ def create_item(data: ItemInput, request: Request, staff=Depends(staff_user), db
         item = Item(id=uid(), donation_id=donation.id)
         if data.category in {'Re-sale', 'Clean', 'Mend'}:
             item.label_svg = qr_svg(label_url(request, item.id))
-    apply_item(db, item, data)
+    apply_item(db, item, data, staff)
     # Updating the bag version prevents simultaneous finish/add operations losing items.
     donation.version += 1
     db.add(item)
@@ -866,7 +878,7 @@ def create_item(data: ItemInput, request: Request, staff=Depends(staff_user), db
     )
     record(db, item.id, message, staff.name)
     commit(db)
-    return obj(item)
+    return obj(item, staff)
 
 @app.patch('/api/items/{key}')
 def edit_inventory_item(key: str, data: InventoryEdit, staff=Depends(staff_user), db: Session = Depends(get_db)):
@@ -893,7 +905,7 @@ def edit_inventory_item(key: str, data: InventoryEdit, staff=Depends(staff_user)
     item.version += 1
     record(db, item.id, 'Inventory details updated', staff.name)
     commit(db)
-    return obj(item)
+    return obj(item, staff)
 
 
 @app.delete('/api/items/{key}')
@@ -906,7 +918,7 @@ def delete_inventory_item(key: str, data: InventoryDelete, staff=Depends(admin_u
     bag.version += 1
     record(db, item.id, 'Item deleted from inventory', staff.name)
     commit(db)
-    return obj(item)
+    return obj(item, staff)
 
 
 @app.put('/api/items/{key}/classify')
@@ -916,11 +928,11 @@ def classify(key: str, data: ItemInput, version: int, staff=Depends(staff_user),
     if item.status != 'awaiting_sort' or item.donation_id != data.donation_id:
         raise HTTPException(409, 'Only returned service items can be reclassified.')
     old = item.category
-    apply_item(db, item, data)
+    apply_item(db, item, data, staff)
     bind_photos(db, item)
     record(db, key, f'Reclassified from {old} to {item.category} · {item.location}', staff.name)
     commit(db)
-    return obj(item)
+    return obj(item, staff)
 
 @app.post('/api/items/{key}/action')
 def item_action(key: str, data: ActionInput, staff=Depends(staff_user), db: Session = Depends(get_db)):
@@ -954,10 +966,10 @@ def item_action(key: str, data: ActionInput, staff=Depends(staff_user), db: Sess
         message = f'{target.replace("_", " ").capitalize()} · {item.location}'
     record(db, key, message + (f' · {data.notes}' if data.notes else ''), staff.name)
     commit(db)
-    return obj(item)
+    return obj(item, staff)
 
 @app.post('/api/items/{key}/sale', status_code=201)
-def sell(key: str, data: SaleInput, staff=Depends(staff_user), db: Session = Depends(get_db)):
+def sell(key: str, data: SaleInput, background_tasks: BackgroundTasks, staff=Depends(staff_user), db: Session = Depends(get_db)):
     if shopify_pos_only():
         raise HTTPException(409, 'Record sales through Shopify POS.')
     item = require_active_item(db, key)
@@ -966,8 +978,9 @@ def sell(key: str, data: SaleInput, staff=Depends(staff_user), db: Session = Dep
         raise HTTPException(409, 'Only available resale items can be sold.')
     if item.item_type not in RESALE_TYPES:
         raise HTTPException(422, 'This item type is not permitted for resale. Re-sort it first.')
-    if data.customer_id:
-        if require(db, Customer, data.customer_id).archived:
+    customer = require(db, Customer, data.customer_id) if data.customer_id else None
+    if customer:
+        if customer.archived:
             raise HTTPException(422, 'Choose an active customer.')
     sale = Sale(item_id=key, customer_id=data.customer_id, amount_minor=data.amount_minor,
                 currency=data.currency, cause_id=item.cause_id or configured_cause_id(db) or default_cause_id(db),
@@ -976,7 +989,9 @@ def sell(key: str, data: SaleInput, staff=Depends(staff_user), db: Session = Dep
     item.status, item.listed_online = 'sold', False
     record(db, key, f'Sold for {data.currency} {data.amount_minor / 100:.2f}', staff.name)
     commit(db)
-    return obj(sale)
+    if customer and customer.email:
+        background_tasks.add_task(thank_you.send, customer.email, 'purchase')
+    return obj(sale, staff)
 
 @app.post('/api/donors', status_code=201)
 @app.put('/api/donors/{key}')
@@ -1264,7 +1279,7 @@ def shopify_export(key: str, staff=Depends(staff_user), db: Session = Depends(ge
     if item.item_type not in RESALE_TYPES:
         raise HTTPException(422, 'This item type is not permitted for resale.')
     # An offline draft, deliberately excluding donor/customer information.
-    return {'mode': 'draft_only', 'currency': 'AED', 'sku': item.reference, 'title': item.title, 'description': item.details.get('description', ''), 'vendor': item.details.get('brand', ''), 'product_type': item.item_type, 'condition': item.details.get('condition'), 'materials': item.details.get('materials', []), 'cause': require(db, Cause, item.cause_id).name if item.cause_id else None, 'quantity': 1, 'asking_price_minor': item.details.get('asking_price_minor'), 'photo_files': item.details.get('photos', []), 'note': 'Map this draft to Shopify GraphQL; configure credentials, price, media upload and order webhooks before live sync.'}
+    return {'mode': 'draft_only', 'currency': 'AED', 'sku': item.reference, 'title': item.title, 'description': item.details.get('description', ''), 'vendor': item.details.get('brand', ''), 'product_type': item.item_type, 'condition': item.details.get('condition'), 'materials': item.details.get('materials', []), **({'cause': require(db, Cause, item.cause_id).name if item.cause_id else None} if staff.role == 'admin' else {}), 'quantity': 1, 'asking_price_minor': item.details.get('asking_price_minor'), 'photo_files': item.details.get('photos', []), 'note': 'Map this draft to Shopify GraphQL; configure credentials, price, media upload and order webhooks before live sync.'}
 
 @app.get('/android/download')
 def download_android():
